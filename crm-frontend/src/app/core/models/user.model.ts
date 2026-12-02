@@ -19,8 +19,12 @@ export interface Team {
   id: number;
   name: string;
   description?: string;
+  adminId?: number;
+  adminName?: string;
   teamLeadId?: number;
   teamLeadName?: string;
+  isActive?: boolean;
+  activeMemberCount?: number;
   memberCount?: number;
   activeDealsCount?: number;
   totalPipelineValue?: number;

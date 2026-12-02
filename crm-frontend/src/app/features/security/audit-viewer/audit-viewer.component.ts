@@ -1,6 +1,9 @@
-import { Component, inject } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { environment } from '../../../../environments/environment';
+import { ApiResponse, PagedResponse } from '../../../core/models/api-response.model';
 import { UserContextService } from '../../../core/services/user-context.service';
 
 export interface AuditLogItem {
@@ -33,21 +36,21 @@ export interface LoginHistoryItem {
       <!-- Top Title -->
       <div class="flex items-center justify-between">
         <div>
-          <h2 class="text-2xl font-bold text-white tracking-tight">Security & Audit Center</h2>
-          <p class="text-sm text-slate-400">Review system activity trails, user authentication history, and compliance logs</p>
+          <h2 class="text-2xl font-bold text-slate-950 tracking-tight">Security & Audit Center</h2>
+          <p class="text-sm text-slate-600">Review system activity trails, user authentication history, and compliance logs</p>
         </div>
 
         <!-- Tab Switcher -->
-        <div class="bg-[#111c38] border border-[#1d2d57] p-1 rounded-xl flex items-center gap-1">
+        <div class="bg-white border border-slate-200 p-1 rounded-xl flex items-center gap-1">
           <button
             (click)="activeTab = 'AUDIT'"
-            [ngClass]="activeTab === 'AUDIT' ? 'bg-blue-600 text-white font-semibold shadow' : 'text-slate-400 hover:text-white'"
+            [ngClass]="activeTab === 'AUDIT' ? 'bg-blue-700 text-white font-semibold shadow' : 'text-slate-600 hover:text-blue-800'"
             class="px-4 py-1.5 rounded-lg text-xs transition">
             Audit Trails
           </button>
           <button
             (click)="activeTab = 'LOGINS'"
-            [ngClass]="activeTab === 'LOGINS' ? 'bg-blue-600 text-white font-semibold shadow' : 'text-slate-400 hover:text-white'"
+            [ngClass]="activeTab === 'LOGINS' ? 'bg-blue-700 text-white font-semibold shadow' : 'text-slate-600 hover:text-blue-800'"
             class="px-4 py-1.5 rounded-lg text-xs transition">
             Login History
           </button>
@@ -59,24 +62,24 @@ export interface LoginHistoryItem {
 
         <!-- Quick Stats -->
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div class="bg-[#111c38] border border-[#1d2d57] rounded-xl p-4">
-            <span class="text-xs text-slate-400">Total Logged Actions</span>
-            <p class="text-2xl font-bold text-white mt-1">{{ auditLogs.length }} Events</p>
+          <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+            <span class="text-xs text-slate-600">Total Logged Actions</span>
+            <p class="text-2xl font-bold text-slate-950 mt-1">{{ auditLogs.length }} Events</p>
           </div>
-          <div class="bg-[#111c38] border border-[#1d2d57] rounded-xl p-4">
-            <span class="text-xs text-slate-400">Critical Deletions</span>
-            <p class="text-2xl font-bold text-rose-400 mt-1">0 Events</p>
+          <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+            <span class="text-xs text-slate-600">Critical Deletions</span>
+            <p class="text-2xl font-bold text-rose-700 mt-1">0 Events</p>
           </div>
-          <div class="bg-[#111c38] border border-[#1d2d57] rounded-xl p-4">
-            <span class="text-xs text-slate-400">Compliance Status</span>
-            <p class="text-2xl font-bold text-emerald-400 mt-1">100% Verified</p>
+          <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+            <span class="text-xs text-slate-600">Compliance Status</span>
+            <p class="text-2xl font-bold text-emerald-700 mt-1">100% Verified</p>
           </div>
         </div>
 
         <!-- Audit Table -->
-        <div class="bg-[#111c38] border border-[#1d2d57] rounded-2xl overflow-hidden shadow-lg">
-          <table class="w-full text-left text-sm text-slate-300">
-            <thead class="text-xs text-slate-400 uppercase bg-[#0b1329] border-b border-[#1d2d57]">
+        <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
+          <table class="w-full text-left text-sm text-slate-700">
+            <thead class="text-xs text-slate-600 uppercase bg-slate-50 border-b border-slate-200">
               <tr>
                 <th class="py-3 px-5">Timestamp</th>
                 <th class="py-3 px-5">Actor</th>
@@ -86,21 +89,21 @@ export interface LoginHistoryItem {
                 <th class="py-3 px-5">IP Address</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-[#1d2d57]/60">
-              <tr *ngFor="let log of auditLogs" class="hover:bg-[#141f3d] transition">
-                <td class="py-3 px-5 text-xs text-slate-400 font-mono">{{ log.createdAt }}</td>
-                <td class="py-3 px-5 font-medium text-white">{{ log.actorName }}</td>
+            <tbody class="divide-y divide-slate-100">
+              <tr *ngFor="let log of auditLogs" class="hover:bg-blue-50/60 transition">
+                <td class="py-3 px-5 text-xs text-slate-600 font-mono">{{ log.createdAt }}</td>
+                <td class="py-3 px-5 font-medium text-slate-900">{{ log.actorName }}</td>
                 <td class="py-3 px-5">
                   <span [ngClass]="{
-                    'bg-emerald-500/10 text-emerald-400 border-emerald-500/30': log.action === 'CREATE',
-                    'bg-blue-500/10 text-blue-400 border-blue-500/30': log.action === 'UPDATE' || log.action === 'STATUS_CHANGE',
-                    'bg-rose-500/10 text-rose-400 border-rose-500/30': log.action === 'DELETE'
+                    'bg-emerald-50 text-emerald-700 border-emerald-200': log.action === 'CREATE',
+                    'bg-blue-50 text-blue-700 border-blue-200': log.action === 'UPDATE' || log.action === 'STATUS_CHANGE',
+                    'bg-rose-50 text-rose-700 border-rose-200': log.action === 'DELETE'
                   }" class="border text-[11px] px-2 py-0.5 rounded-full font-bold">
                     {{ log.action }}
                   </span>
                 </td>
-                <td class="py-3 px-5 text-xs text-slate-300 font-semibold">{{ log.entityType }} #{{ log.entityId }}</td>
-                <td class="py-3 px-5 text-xs text-slate-400">{{ log.details }}</td>
+                <td class="py-3 px-5 text-xs text-slate-700 font-semibold">{{ log.entityType }} #{{ log.entityId }}</td>
+                <td class="py-3 px-5 text-xs text-slate-600">{{ log.details }}</td>
                 <td class="py-3 px-5 text-xs text-slate-500 font-mono">{{ log.ipAddress }}</td>
               </tr>
             </tbody>
@@ -111,9 +114,9 @@ export interface LoginHistoryItem {
       <!-- TAB 2: LOGIN HISTORY -->
       <div *ngIf="activeTab === 'LOGINS'" class="space-y-4">
 
-        <div class="bg-[#111c38] border border-[#1d2d57] rounded-2xl overflow-hidden shadow-lg">
-          <table class="w-full text-left text-sm text-slate-300">
-            <thead class="text-xs text-slate-400 uppercase bg-[#0b1329] border-b border-[#1d2d57]">
+        <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
+          <table class="w-full text-left text-sm text-slate-700">
+            <thead class="text-xs text-slate-600 uppercase bg-slate-50 border-b border-slate-200">
               <tr>
                 <th class="py-3 px-5">Login Time</th>
                 <th class="py-3 px-5">Email Attempted</th>
@@ -122,21 +125,21 @@ export interface LoginHistoryItem {
                 <th class="py-3 px-5">Client Browser / OS</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-[#1d2d57]/60">
-              <tr *ngFor="let login of loginHistory" class="hover:bg-[#141f3d] transition">
-                <td class="py-3 px-5 text-xs text-slate-400 font-mono">{{ login.loggedInAt }}</td>
-                <td class="py-3 px-5 font-medium text-white">{{ login.email }}</td>
+            <tbody class="divide-y divide-slate-100">
+              <tr *ngFor="let login of loginHistory" class="hover:bg-blue-50/60 transition">
+                <td class="py-3 px-5 text-xs text-slate-600 font-mono">{{ login.loggedInAt }}</td>
+                <td class="py-3 px-5 font-medium text-slate-900">{{ login.email }}</td>
                 <td class="py-3 px-5">
                   <span [ngClass]="{
-                    'bg-emerald-500/10 text-emerald-400 border-emerald-500/30': login.status === 'SUCCESS',
-                    'bg-rose-500/10 text-rose-400 border-rose-500/30': login.status === 'FAILED'
+                    'bg-emerald-50 text-emerald-700 border-emerald-200': login.status === 'SUCCESS',
+                    'bg-rose-50 text-rose-700 border-rose-200': login.status === 'FAILED'
                   }" class="border text-[11px] px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1.5">
                     <span class="w-1.5 h-1.5 rounded-full" [ngClass]="login.status === 'SUCCESS' ? 'bg-emerald-400' : 'bg-rose-400'"></span>
                     {{ login.status }}
                   </span>
                 </td>
-                <td class="py-3 px-5 text-xs text-slate-400 font-mono">{{ login.ipAddress }}</td>
-                <td class="py-3 px-5 text-xs text-slate-400">{{ login.userAgent }}</td>
+                <td class="py-3 px-5 text-xs text-slate-600 font-mono">{{ login.ipAddress }}</td>
+                <td class="py-3 px-5 text-xs text-slate-600">{{ login.userAgent }}</td>
               </tr>
             </tbody>
           </table>
@@ -146,22 +149,43 @@ export interface LoginHistoryItem {
     </div>
   `
 })
-export class AuditViewerComponent {
+export class AuditViewerComponent implements OnInit {
   userContext = inject(UserContextService);
+  private http = inject(HttpClient);
 
   activeTab: 'AUDIT' | 'LOGINS' = 'AUDIT';
 
-  auditLogs: AuditLogItem[] = [
-    { id: 101, actorName: 'Alex Morgan', action: 'CREATE', entityType: 'USER', entityId: '5', details: 'Created account for David Kim (EMPLOYEE)', ipAddress: '192.168.1.102', createdAt: '2026-11-27 10:14:22' },
-    { id: 102, actorName: 'Sarah Chen', action: 'STATUS_CHANGE', entityType: 'DEAL', entityId: '3', details: 'Moved Vertex AI deal from PROPOSAL to NEGOTIATION', ipAddress: '192.168.1.144', createdAt: '2026-11-27 09:30:11' },
-    { id: 103, actorName: 'Alex Morgan', action: 'UPDATE', entityType: 'ROLE_PERMISSION', entityId: '2', details: 'Updated ADMIN role permission: TEAM_MANAGE_MEMBERS', ipAddress: '192.168.1.102', createdAt: '2026-11-26 18:42:05' },
-    { id: 104, actorName: 'Marcus Vance', action: 'CREATE', entityType: 'LEAD', entityId: '18', details: 'Added new inbound lead: Acme Global', ipAddress: '10.0.4.88', createdAt: '2026-11-26 14:15:39' }
-  ];
+  auditLogs: AuditLogItem[] = [];
+  loginHistory: LoginHistoryItem[] = [];
+  errorMessage = '';
 
-  loginHistory: LoginHistoryItem[] = [
-    { id: 1, email: 'alex@crm.com', status: 'SUCCESS', ipAddress: '192.168.1.102', userAgent: 'Chrome 131 / Windows 11', loggedInAt: '2026-11-27 10:00:15' },
-    { id: 2, email: 'sarah.c@crm.com', status: 'SUCCESS', ipAddress: '192.168.1.144', userAgent: 'Edge 130 / macOS Sonoma', loggedInAt: '2026-11-27 09:12:44' },
-    { id: 3, email: 'unknown@test.com', status: 'FAILED', ipAddress: '45.134.20.12', userAgent: 'Python-requests/2.31', loggedInAt: '2026-11-27 04:22:01' },
-    { id: 4, email: 'marcus.v@crm.com', status: 'SUCCESS', ipAddress: '10.0.4.88', userAgent: 'Firefox 132 / Windows 11', loggedInAt: '2026-11-26 13:58:30' }
-  ];
+  ngOnInit() {
+    const params = new HttpParams().set('page', '0').set('size', '100');
+    if (this.userContext.isSuperAdmin() || this.userContext.isAdmin()) {
+      this.http.get<ApiResponse<PagedResponse<any>>>(`${environment.apiBaseUrl}/audit-logs`, { params }).subscribe({
+        next: response => this.auditLogs = (response.data.content || []).map(item => ({
+          id: item.id,
+          actorName: item.actorFullName,
+          action: item.action,
+          entityType: item.entityType,
+          entityId: String(item.entityId || ''),
+          details: item.details,
+          ipAddress: item.ipAddress,
+          createdAt: item.createdAt
+        })),
+        error: () => this.errorMessage = 'Audit logs could not be loaded.'
+      });
+    }
+    this.http.get<ApiResponse<PagedResponse<any>>>(`${environment.apiBaseUrl}/login-history/me`, { params }).subscribe({
+      next: response => this.loginHistory = (response.data.content || []).map(item => ({
+        id: item.id,
+        email: item.emailAttempted,
+        status: item.status,
+        ipAddress: item.ipAddress,
+        userAgent: item.userAgent,
+        loggedInAt: item.loggedInAt
+      })),
+      error: () => this.errorMessage = 'Login history could not be loaded.'
+    });
+  }
 }

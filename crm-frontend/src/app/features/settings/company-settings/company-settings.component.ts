@@ -1,6 +1,9 @@
-import { Component, inject } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
+import { AuthService } from '../../../core/services/auth.service';
+import { UserService } from '../../../core/services/user.service';
 import { UserContextService } from '../../../core/services/user-context.service';
 
 @Component({
@@ -8,157 +11,70 @@ import { UserContextService } from '../../../core/services/user-context.service'
   standalone: true,
   imports: [CommonModule, FormsModule],
   template: `
-    <div class="space-y-6 max-w-5xl">
-
-      <!-- Top Title -->
-      <div class="flex items-center justify-between">
-        <div>
-          <h2 class="text-2xl font-bold text-white tracking-tight">System Settings</h2>
-          <p class="text-sm text-slate-400">Configure corporate branding, security compliance rules, and database maintenance</p>
-        </div>
-        <button
-          (click)="saveChanges()"
-          class="bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm px-5 py-2.5 rounded-xl shadow-lg shadow-blue-500/20 flex items-center gap-2 transition">
-          <span class="material-symbols-outlined text-lg">save</span>
-          Save Configuration
-        </button>
-      </div>
-
-      <!-- Toast Feedback -->
-      <div *ngIf="showSavedToast" class="bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 px-4 py-3 rounded-xl text-sm flex items-center gap-3 transition">
-        <span class="material-symbols-outlined text-emerald-400">check_circle</span>
-        <span>Settings successfully synchronized with backend database.</span>
-      </div>
-
-      <!-- SECTION 1: COMPANY PROFILE -->
-      <div class="bg-[#111c38] border border-[#1d2d57] rounded-2xl p-6 shadow-lg space-y-5">
-        <div class="flex items-center gap-3 pb-3 border-b border-[#1d2d57]">
-          <span class="material-symbols-outlined text-blue-400">domain</span>
-          <h3 class="text-base font-semibold text-white">Company Profile & Regional Standards</h3>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <div>
-            <label class="block text-xs text-slate-400 mb-1.5 font-medium">Organization Legal Name</label>
-            <input type="text" [(ngModel)]="companySettings.companyName" class="w-full bg-[#0b1329] border border-[#1d2d57] rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
-          </div>
-
-          <div>
-            <label class="block text-xs text-slate-400 mb-1.5 font-medium">Default System Currency</label>
-            <select [(ngModel)]="companySettings.currency" class="w-full bg-[#0b1329] border border-[#1d2d57] rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
-              <option value="USD">USD ($) - United States Dollar</option>
-              <option value="EUR">EUR (€) - Euro</option>
-              <option value="GBP">GBP (£) - British Pound</option>
-              <option value="INR">INR (₹) - Indian Rupee</option>
-            </select>
-          </div>
-
-          <div>
-            <label class="block text-xs text-slate-400 mb-1.5 font-medium">Primary Operational Timezone</label>
-            <select [(ngModel)]="companySettings.timezone" class="w-full bg-[#0b1329] border border-[#1d2d57] rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
-              <option value="America/New_York">America/New_York (EST / UTC-5)</option>
-              <option value="America/Los_Angeles">America/Los_Angeles (PST / UTC-8)</option>
-              <option value="Europe/London">Europe/London (GMT / UTC+0)</option>
-              <option value="Asia/Kolkata">Asia/Kolkata (IST / UTC+5:30)</option>
-            </select>
-          </div>
-
-          <div>
-            <label class="block text-xs text-slate-400 mb-1.5 font-medium">Administrative Notification Email</label>
-            <input type="email" [(ngModel)]="companySettings.adminEmail" class="w-full bg-[#0b1329] border border-[#1d2d57] rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
-          </div>
-        </div>
-      </div>
-
-      <!-- SECTION 2: PASSWORD & SECURITY POLICIES -->
-      <div class="bg-[#111c38] border border-[#1d2d57] rounded-2xl p-6 shadow-lg space-y-5">
-        <div class="flex items-center gap-3 pb-3 border-b border-[#1d2d57]">
-          <span class="material-symbols-outlined text-purple-400">lock</span>
-          <h3 class="text-base font-semibold text-white">Security & Password Compliance Rules</h3>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <div>
-            <label class="block text-xs text-slate-400 mb-1.5 font-medium">Minimum Password Length</label>
-            <input type="number" [(ngModel)]="passwordPolicy.minLength" min="8" max="32" class="w-full bg-[#0b1329] border border-[#1d2d57] rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
-          </div>
-
-          <div>
-            <label class="block text-xs text-slate-400 mb-1.5 font-medium">Password Expiry (Days)</label>
-            <input type="number" [(ngModel)]="passwordPolicy.expiryDays" class="w-full bg-[#0b1329] border border-[#1d2d57] rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
-          </div>
-        </div>
-
-        <div class="space-y-3 pt-2">
-          <label class="flex items-center gap-3 cursor-pointer">
-            <input type="checkbox" [(ngModel)]="passwordPolicy.requireUppercase" class="w-4 h-4 rounded bg-[#0b1329] border-slate-600 text-blue-500 focus:ring-0">
-            <span class="text-sm text-slate-300">Require at least one uppercase letter (A-Z)</span>
-          </label>
-
-          <label class="flex items-center gap-3 cursor-pointer">
-            <input type="checkbox" [(ngModel)]="passwordPolicy.requireNumber" class="w-4 h-4 rounded bg-[#0b1329] border-slate-600 text-blue-500 focus:ring-0">
-            <span class="text-sm text-slate-300">Require at least one numeric digit (0-9)</span>
-          </label>
-        </div>
-      </div>
-
-      <!-- SECTION 3: DATABASE BACKUP MANAGEMENT -->
-      <div *ngIf="userContext.isSuperAdmin() || userContext.isAdmin()" class="bg-[#111c38] border border-[#1d2d57] rounded-2xl p-6 shadow-lg space-y-4">
-        <div class="flex items-center gap-3 pb-3 border-b border-[#1d2d57]">
-          <span class="material-symbols-outlined text-teal-400">database</span>
-          <h3 class="text-base font-semibold text-white">Database Snapshot & Disaster Recovery</h3>
-        </div>
-
-        <div class="flex items-center justify-between p-4 bg-[#0b1329] border border-[#1d2d57] rounded-xl">
-          <div>
-            <p class="text-sm font-semibold text-white">Automated Nightly Snapshot</p>
-            <p class="text-xs text-slate-400 mt-0.5">Last snapshot completed: 2026-11-27 02:00:00 UTC (Size: 14.8 MB)</p>
-          </div>
-          <button
-            (click)="triggerBackup()"
-            [disabled]="isBackingUp"
-            class="bg-[#16223f] hover:bg-[#1f305a] border border-[#263a6e] text-slate-200 text-xs font-semibold px-4 py-2 rounded-xl flex items-center gap-2 transition">
-            <span class="material-symbols-outlined text-sm" [ngClass]="{'animate-spin': isBackingUp}">sync</span>
-            {{ isBackingUp ? 'Creating Snapshot...' : 'Trigger Backup Now' }}
-          </button>
-        </div>
-      </div>
-
+    <div class="mx-auto max-w-3xl space-y-6 text-slate-900">
+      <div><h1 class="text-2xl font-bold text-slate-950">My Profile and Security</h1><p class="mt-1 text-sm text-slate-500">Manage your account information and password.</p></div>
+      <section class="rounded-xl border border-slate-200 bg-white p-6">
+        <h2 class="font-bold">Profile</h2>
+        <form (ngSubmit)="updateProfile()" #profileForm="ngForm" class="mt-5 grid gap-4 sm:grid-cols-2">
+          <div><label class="text-sm font-semibold text-slate-700">First name</label><input name="firstName" [(ngModel)]="profile.firstName" required class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900"></div>
+          <div><label class="text-sm font-semibold text-slate-700">Last name</label><input name="lastName" [(ngModel)]="profile.lastName" required class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900"></div>
+          <div class="sm:col-span-2"><label class="text-sm font-semibold text-slate-700">Phone</label><input name="phone" [(ngModel)]="profile.phone" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900"></div>
+          <button [disabled]="profileForm.invalid || profileSaving" class="sm:col-span-2 rounded-lg bg-blue-700 px-4 py-2.5 font-semibold text-white disabled:opacity-60">{{ profileSaving ? 'Saving...' : 'Save profile' }}</button>
+        </form>
+      </section>
+      <section class="rounded-xl border border-slate-200 bg-white p-6">
+        <h2 class="font-bold">Change password</h2>
+        <form (ngSubmit)="changePassword()" #passwordForm="ngForm" class="mt-5 space-y-4">
+          <div><label class="text-sm font-semibold text-slate-700">Current password</label><input type="password" name="currentPassword" [(ngModel)]="passwords.currentPassword" required class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900"></div>
+          <div><label class="text-sm font-semibold text-slate-700">New password</label><input type="password" name="newPassword" [(ngModel)]="passwords.newPassword" required minlength="8" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900"></div>
+          <button [disabled]="passwordForm.invalid || passwordSaving" class="rounded-lg bg-slate-900 px-4 py-2.5 font-semibold text-white disabled:opacity-60">{{ passwordSaving ? 'Changing...' : 'Change password' }}</button>
+        </form>
+      </section>
+      <div *ngIf="successMessage" role="status" class="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">{{ successMessage }}</div>
+      <div *ngIf="errorMessage" role="alert" class="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{{ errorMessage }}</div>
     </div>
   `
 })
-export class CompanySettingsComponent {
-  userContext = inject(UserContextService);
+export class CompanySettingsComponent implements OnInit {
+  private auth = inject(AuthService);
+  private users = inject(UserService);
+  private context = inject(UserContextService);
 
-  showSavedToast = false;
-  isBackingUp = false;
+  profile = { firstName: '', lastName: '', phone: '' };
+  passwords = { currentPassword: '', newPassword: '' };
+  profileSaving = false;
+  passwordSaving = false;
+  successMessage = '';
+  errorMessage = '';
 
-  companySettings = {
-    companyName: 'CRM Enterprise Global Inc',
-    currency: 'USD',
-    timezone: 'America/New_York',
-    adminEmail: 'security@crm.com'
-  };
-
-  passwordPolicy = {
-    minLength: 8,
-    expiryDays: 90,
-    requireUppercase: true,
-    requireNumber: true
-  };
-
-  saveChanges() {
-    this.showSavedToast = true;
-    setTimeout(() => {
-      this.showSavedToast = false;
-    }, 3500);
+  ngOnInit() {
+    this.auth.getCurrentUser().subscribe({
+      next: response => {
+        const user = response.data;
+        this.profile = { firstName: user.firstName || '', lastName: user.lastName || '', phone: '' };
+      },
+      error: error => this.setError(error)
+    });
   }
 
-  triggerBackup() {
-    this.isBackingUp = true;
-    setTimeout(() => {
-      this.isBackingUp = false;
-      alert('Database backup completed successfully! Snapshot saved to /backups/crm_snapshot_20261127.sql');
-    }, 2000);
+  updateProfile() {
+    this.clearMessages();
+    this.profileSaving = true;
+    this.users.updateMyProfile(this.profile).subscribe({
+      next: () => { this.profileSaving = false; this.successMessage = 'Profile updated successfully.'; },
+      error: error => { this.profileSaving = false; this.setError(error); }
+    });
   }
+
+  changePassword() {
+    this.clearMessages();
+    this.passwordSaving = true;
+    this.users.changePassword({ oldPassword: this.passwords.currentPassword, newPassword: this.passwords.newPassword }).subscribe({
+      next: () => { this.passwordSaving = false; this.passwords = { currentPassword: '', newPassword: '' }; this.successMessage = 'Password changed successfully.'; },
+      error: error => { this.passwordSaving = false; this.setError(error); }
+    });
+  }
+
+  private clearMessages() { this.successMessage = ''; this.errorMessage = ''; }
+  private setError(error: HttpErrorResponse) { this.errorMessage = error?.error?.message || 'The request could not be completed.'; }
 }

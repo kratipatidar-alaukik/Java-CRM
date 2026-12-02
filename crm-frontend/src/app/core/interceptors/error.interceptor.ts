@@ -1,7 +1,8 @@
-import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
+import { HttpErrorResponse, HttpInterceptorFn, HttpClient } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { Router } from '@angular/router';
-import { catchError, throwError } from 'rxjs';
+import { catchError, switchMap, throwError } from 'rxjs';
+import { UserContextService } from '../services/user-context.service';
 import { environment } from '../../../environments/environment';
 
 /**
@@ -10,17 +11,34 @@ import { environment } from '../../../environments/environment';
  */
 export const errorInterceptor: HttpInterceptorFn = (req, next) => {
   const router = inject(Router);
+  const context = inject(UserContextService);
+  const http = inject(HttpClient);
+  let refreshAttempted = false;
 
   return next(req).pipe(
     catchError((error: HttpErrorResponse) => {
       // 1. Session Expired or Invalid Token (401 Unauthorized)
       if (error.status === 401) {
-        // Clear stored tokens
-        localStorage.removeItem(environment.tokenKey);
-        localStorage.removeItem(environment.refreshTokenKey);
-
-        // Redirect back to login screen
-        router.navigate(['/login']);
+        const refreshToken = localStorage.getItem(environment.refreshTokenKey);
+        if (refreshToken && !refreshAttempted && !req.url.endsWith('/auth/refresh')) {
+          refreshAttempted = true;
+          return http.post<any>(`${environment.apiBaseUrl}/auth/refresh`, { refreshToken }).pipe(
+            switchMap(response => {
+              const authData = response.data;
+              localStorage.setItem(environment.tokenKey, authData.accessToken);
+              if (authData.refreshToken) localStorage.setItem(environment.refreshTokenKey, authData.refreshToken);
+              const retry = req.clone({ setHeaders: { Authorization: `Bearer ${authData.accessToken}` } });
+              return next(retry);
+            }),
+            catchError(refreshError => {
+              context.clearUser();
+              router.navigate(['/login']);
+              return throwError(() => refreshError);
+            })
+          );
+        }
+        context.clearUser();
+        if (!req.url.endsWith('/auth/login')) router.navigate(['/login']);
       }
 
       // 2. Permission Denied / Hierarchy Violation (403 Forbidden)

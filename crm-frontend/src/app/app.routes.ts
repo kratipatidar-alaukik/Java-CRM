@@ -1,5 +1,20 @@
 import { Routes } from '@angular/router';
+import { inject } from '@angular/core';
 import { ShellComponent } from './shared/components/layout/shell/shell.component';
+import { UserContextService } from './core/services/user-context.service';
+
+const authenticatedGuard = () => {
+  const context = inject(UserContextService);
+  if (context.isLoggedIn()) return true;
+  context.restoreSession();
+  return context.isLoggedIn();
+};
+
+const roleGuard = (allowedRoles: string[]) => () => {
+  const context = inject(UserContextService);
+  const role = context.currentRole();
+  return !!role && allowedRoles.includes(role);
+};
 
 export const routes: Routes = [
   // 1. PUBLIC LANDING PAGE (Default entry point)
@@ -21,6 +36,7 @@ export const routes: Routes = [
   {
     path: '',
     component: ShellComponent,
+    canActivate: [authenticatedGuard],
     children: [
       {
         path: 'dashboard',
@@ -29,21 +45,19 @@ export const routes: Routes = [
       },
       {
         path: 'users',
+        canActivate: [roleGuard(['SUPER_ADMIN', 'ADMIN'])],
         loadComponent: () => 
           import('./features/users/user-list/user-list.component').then(m => m.UserListComponent)
       },
       {
         path: 'teams',
+        canActivate: [roleGuard(['SUPER_ADMIN', 'ADMIN', 'TEAM_LEAD'])],
         loadComponent: () => 
           import('./features/teams/team-list/team-list.component').then(m => m.TeamListComponent)
       },
       {
-        path: 'pipeline',
-        loadComponent: () => 
-          import('./features/deals/deal-pipeline/deal-pipeline.component').then(m => m.DealPipelineComponent)
-      },
-      {
         path: 'security',
+        canActivate: [roleGuard(['SUPER_ADMIN', 'ADMIN'])],
         loadComponent: () => 
           import('./features/security/audit-viewer/audit-viewer.component').then(m => m.AuditViewerComponent)
       },

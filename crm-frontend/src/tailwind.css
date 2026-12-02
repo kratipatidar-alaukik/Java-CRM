@@ -18,10 +18,10 @@
   --color-primary-950: #0f172a;
 
   /* Screen Backgrounds & Sidebar Colors */
-  --color-surface-bg: #f8fafc;
+  --color-surface-bg: #ffffff;
   --color-surface-card: #ffffff;
-  --color-surface-sidebar: #0f172a;
-  --color-surface-sidebar-hover: #1e293b;
+  --color-surface-sidebar: #12345b;
+  --color-surface-sidebar-hover: #1e4f80;
   --color-surface-border: #e2e8f0;
 
   /* Status Colors for Leads and Deals */

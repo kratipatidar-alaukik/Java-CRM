@@ -5,10 +5,7 @@ import { User, Role } from '../models/user.model';
   providedIn: 'root'
 })
 export class UserContextService {
-  // Real logged-in user
   private _realAuthenticatedUser = signal<User | null>(null);
-
-  // Active user (may be simulated)
   private _currentUser = signal<User | null>(null);
   private _token = signal<string | null>(null);
 
@@ -18,14 +15,7 @@ export class UserContextService {
   readonly isLoggedIn = computed(() => !!this._currentUser());
 
   // Tracks if the logged-in person is fundamentally a Super Admin
-  readonly isAuthenticatedSuperAdmin = computed(() => 
-    this._realAuthenticatedUser()?.role === Role.SUPER_ADMIN
-  );
-
-  // Is currently simulating another role
-  readonly isSimulating = computed(() => 
-    this.isAuthenticatedSuperAdmin() && this._currentUser()?.role !== Role.SUPER_ADMIN
-  );
+  readonly isAuthenticatedSuperAdmin = computed(() => this._realAuthenticatedUser()?.role === Role.SUPER_ADMIN);
 
   readonly currentRole = computed(() => this._currentUser()?.role || null);
 
@@ -41,32 +31,8 @@ export class UserContextService {
 
     localStorage.setItem('crm_access_token', token);
     localStorage.setItem('crm_user', JSON.stringify(user));
-  }
-
-  // Super Admin Role Simulation
-  simulateRole(role: Role): void {
-    if (!this.isAuthenticatedSuperAdmin()) {
-      console.warn('Unauthorized simulation attempt blocked.');
-      return;
-    }
-
-    const roleStr = String(role).toLowerCase();
-    const simulatedUser: User = {
-      id: role === Role.SUPER_ADMIN ? 1 : role === Role.ADMIN ? 2 : role === Role.TEAM_LEAD ? 3 : 4,
-      email: `${roleStr}@crm.com`,
-      firstName: role === Role.SUPER_ADMIN ? 'Alex' : role === Role.ADMIN ? 'Director' : role === Role.TEAM_LEAD ? 'Marcus' : 'John',
-      lastName: role === Role.SUPER_ADMIN ? 'Morgan' : role === Role.ADMIN ? 'Commercial' : role === Role.TEAM_LEAD ? 'Vance' : 'Doe',
-      role: role,
-      status: 'ACTIVE'
-    };
-
-    this._currentUser.set(simulatedUser);
-  }
-
-  // Reset to Super Admin default
-  resetSimulation(): void {
-    if (this._realAuthenticatedUser()) {
-      this._currentUser.set({ ...this._realAuthenticatedUser()! });
+    if (refreshToken) {
+      localStorage.setItem('crm_refresh_token', refreshToken);
     }
   }
 
@@ -76,5 +42,20 @@ export class UserContextService {
     this._token.set(null);
     localStorage.removeItem('crm_access_token');
     localStorage.removeItem('crm_user');
+    localStorage.removeItem('crm_refresh_token');
+  }
+
+  restoreSession(): void {
+    const token = localStorage.getItem('crm_access_token');
+    const rawUser = localStorage.getItem('crm_user');
+    if (!token || !rawUser) return;
+    try {
+      const user = JSON.parse(rawUser) as User;
+      this._realAuthenticatedUser.set(user);
+      this._currentUser.set(user);
+      this._token.set(token);
+    } catch {
+      this.clearUser();
+    }
   }
 }

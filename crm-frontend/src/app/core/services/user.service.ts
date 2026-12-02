@@ -85,6 +85,10 @@ export class UserService {
    * Change current user's password
    */
   changePassword(request: ChangePasswordRequest): Observable<ApiResponse<void>> {
-    return this.http.post<ApiResponse<void>>(`${this.baseUrl}/change-password`, request);
+    return this.http.put<ApiResponse<void>>(`${this.baseUrl}/me/password`, request);
+  }
+
+  updateMyProfile(request: { firstName: string; lastName: string; phone?: string }): Observable<ApiResponse<User>> {
+    return this.http.put<ApiResponse<User>>(`${this.baseUrl}/me/profile`, request);
   }
 }

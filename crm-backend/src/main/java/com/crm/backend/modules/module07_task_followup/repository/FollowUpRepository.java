@@ -1,0 +1,73 @@
+package com.crm.backend.modules.module07_task_followup.repository;
+
+import com.crm.backend.modules.module07_task_followup.entity.FollowUp;
+import com.crm.backend.modules.module07_task_followup.entity.FollowUpType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.util.Optional;
+
+@Repository
+public interface FollowUpRepository extends JpaRepository<FollowUp, Long> {
+
+    @Query("""
+            SELECT f FROM FollowUp f
+            JOIN FETCH f.assignedTo a
+            LEFT JOIN FETCH a.team
+            LEFT JOIN FETCH a.manager
+            JOIN FETCH f.createdBy
+            LEFT JOIN FETCH f.contact
+            WHERE f.id = :id
+            """)
+    Optional<FollowUp> findByIdWithDetails(@Param("id") Long id);
+
+    @Query(
+            value = """
+                    SELECT f FROM FollowUp f
+                    JOIN FETCH f.assignedTo a
+                    LEFT JOIN FETCH a.team tm
+                    LEFT JOIN FETCH a.manager m
+                    JOIN FETCH f.createdBy
+                    LEFT JOIN FETCH f.contact c
+                    WHERE (:type IS NULL OR f.type = :type)
+                      AND (:contactId IS NULL OR c.id = :contactId)
+                      AND (:leadId IS NULL OR f.leadId = :leadId)
+                      AND (:dealId IS NULL OR f.dealId = :dealId)
+                      AND (:completedOnly IS NULL
+                           OR (:completedOnly = true AND f.completedAt IS NOT NULL)
+                           OR (:completedOnly = false AND f.completedAt IS NULL))
+                      AND (:assigneeScopeId IS NULL OR a.id = :assigneeScopeId)
+                      AND (:teamLeadScopeId IS NULL OR a.id = :teamLeadScopeId OR m.id = :teamLeadScopeId OR tm.teamLead.id = :teamLeadScopeId)
+                    """,
+            countQuery = """
+                    SELECT COUNT(f) FROM FollowUp f
+                    JOIN f.assignedTo a
+                    LEFT JOIN a.team tm
+                    LEFT JOIN a.manager m
+                    LEFT JOIN f.contact c
+                    WHERE (:type IS NULL OR f.type = :type)
+                      AND (:contactId IS NULL OR c.id = :contactId)
+                      AND (:leadId IS NULL OR f.leadId = :leadId)
+                      AND (:dealId IS NULL OR f.dealId = :dealId)
+                      AND (:completedOnly IS NULL
+                           OR (:completedOnly = true AND f.completedAt IS NOT NULL)
+                           OR (:completedOnly = false AND f.completedAt IS NULL))
+                      AND (:assigneeScopeId IS NULL OR a.id = :assigneeScopeId)
+                      AND (:teamLeadScopeId IS NULL OR a.id = :teamLeadScopeId OR m.id = :teamLeadScopeId OR tm.teamLead.id = :teamLeadScopeId)
+                    """
+    )
+    Page<FollowUp> searchFollowUps(
+            @Param("type") FollowUpType type,
+            @Param("contactId") Long contactId,
+            @Param("leadId") Long leadId,
+            @Param("dealId") Long dealId,
+            @Param("completedOnly") Boolean completedOnly,
+            @Param("assigneeScopeId") Long assigneeScopeId,
+            @Param("teamLeadScopeId") Long teamLeadScopeId,
+            Pageable pageable
+    );
+}

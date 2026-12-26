@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -51,6 +52,8 @@ class MeetingServiceTest {
     private ContactRepository contactRepository;
     @Mock
     private AuditLogService auditLogService;
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     private MeetingService meetingService;
 
@@ -66,7 +69,8 @@ class MeetingServiceTest {
                 contactRepository,
                 new MeetingMapper(),
                 new MeetingValidator(),
-                auditLogService
+                auditLogService,
+                eventPublisher
         );
 
         Role employeeRole = new Role();

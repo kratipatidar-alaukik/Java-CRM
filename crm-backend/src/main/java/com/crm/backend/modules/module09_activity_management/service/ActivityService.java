@@ -108,7 +108,7 @@ public class ActivityService {
                 companyId,
                 leadId,
                 dealId,
-                pinnedOnly,
+                pinnedOnly ? Boolean.TRUE : null,
                 fromDate,
                 toDate,
                 userScopeId,

@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -52,6 +53,8 @@ class SupportTicketServiceTest {
     private ContactRepository contactRepository;
     @Mock
     private AuditLogService auditLogService;
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     private SupportTicketService ticketService;
     private User agentUser;
@@ -66,7 +69,8 @@ class SupportTicketServiceTest {
                 contactRepository,
                 new SupportTicketMapper(),
                 new SupportTicketValidator(),
-                auditLogService
+                auditLogService,
+                eventPublisher
         );
 
         Role repRole = new Role();

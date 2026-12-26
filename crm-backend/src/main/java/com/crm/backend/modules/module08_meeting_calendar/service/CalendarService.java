@@ -52,8 +52,8 @@ public class CalendarService {
 
         if (includeTasks) {
             List<Task> tasks = taskRepository.searchTasks(
-                    null, null, null, null, null, null, false,
-                    Instant.now(), userScopeId, teamLeadScopeId, PageRequest.of(0, 200)
+                    null, null, null, null, null, null, null,
+                    userScopeId, teamLeadScopeId, PageRequest.of(0, 200)
             ).getContent();
 
             tasks.stream()
@@ -79,7 +79,7 @@ public class CalendarService {
 
         if (includeFollowUps) {
             List<FollowUp> followUps = followUpRepository.searchFollowUps(
-                    null, null, null, null, null, userScopeId, teamLeadScopeId, PageRequest.of(0, 200)
+                    null, null, null, null, (String) null, userScopeId, teamLeadScopeId, PageRequest.of(0, 200)
             ).getContent();
 
             followUps.stream()

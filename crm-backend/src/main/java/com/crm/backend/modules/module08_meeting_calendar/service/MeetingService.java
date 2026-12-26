@@ -24,8 +24,11 @@ import com.crm.backend.modules.module08_meeting_calendar.mapper.MeetingMapper;
 import com.crm.backend.modules.module08_meeting_calendar.repository.MeetingParticipantRepository;
 import com.crm.backend.modules.module08_meeting_calendar.repository.MeetingRepository;
 import com.crm.backend.modules.module08_meeting_calendar.validation.MeetingValidator;
+import com.crm.backend.modules.module15_notification_management.entity.NotificationType;
+import com.crm.backend.modules.module15_notification_management.event.CrmNotificationEvent;
 import com.crm.backend.security.principal.CustomUserDetails;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -35,8 +38,10 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -49,6 +54,7 @@ public class MeetingService {
     private final MeetingMapper meetingMapper;
     private final MeetingValidator meetingValidator;
     private final AuditLogService auditLogService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public MeetingResponse createMeeting(CreateMeetingRequest request, CustomUserDetails actor, String ipAddress) {
@@ -81,6 +87,7 @@ public class MeetingService {
         attachParticipants(meeting, request.getParticipants(), Map.of());
 
         Meeting saved = meetingRepository.save(meeting);
+        notifyMeetingUsers(saved, actorUser, "Meeting Scheduled", " scheduled a meeting: ");
         auditLogService.log(
                 actorUser,
                 "MEETING_CREATED",
@@ -177,6 +184,7 @@ public class MeetingService {
         }
 
         Meeting saved = meetingRepository.save(meeting);
+        notifyMeetingUsers(saved, actorUser, "Meeting Updated", " updated meeting: ");
         auditLogService.log(
                 actorUser,
                 "MEETING_UPDATED",
@@ -371,6 +379,31 @@ public class MeetingService {
             participant.setRsvpStatus(previousStatus != null ? previousStatus : ParticipantStatus.INVITED);
 
             meeting.addParticipant(participant);
+        }
+    }
+
+    private void notifyMeetingUsers(Meeting meeting, User actorUser, String title, String verb) {
+        Set<Long> recipients = new LinkedHashSet<>();
+        if (meeting.getOrganizer() != null && !meeting.getOrganizer().getId().equals(actorUser.getId())) {
+            recipients.add(meeting.getOrganizer().getId());
+        }
+        if (meeting.getParticipants() != null) {
+            for (MeetingParticipant p : meeting.getParticipants()) {
+                if (p.getUser() != null && !p.getUser().getId().equals(actorUser.getId())) {
+                    recipients.add(p.getUser().getId());
+                }
+            }
+        }
+        String message = actorUser.getFullName() + verb + meeting.getTitle();
+        for (Long userId : recipients) {
+            eventPublisher.publishEvent(new CrmNotificationEvent(
+                    userId,
+                    title,
+                    message,
+                    NotificationType.MEETING_REMINDER,
+                    "Meeting",
+                    meeting.getId()
+            ));
         }
     }
 

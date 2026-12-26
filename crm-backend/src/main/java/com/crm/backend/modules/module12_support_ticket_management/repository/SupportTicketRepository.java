@@ -46,8 +46,8 @@ public interface SupportTicketRepository extends JpaRepository<SupportTicket, Lo
                       AND (:priority IS NULL OR t.priority = :priority)
                       AND (:category IS NULL OR t.category = :category)
                       AND (:contactId IS NULL OR ct.id = :contactId)
-                      AND (:slaBreachedOnly = false
-                           OR (t.slaDueAt IS NOT NULL AND t.slaDueAt < :now AND t.status NOT IN ('RESOLVED', 'CLOSED')))
+                      AND (:slaBefore IS NULL
+                           OR (t.slaDueAt IS NOT NULL AND t.slaDueAt < :slaBefore AND t.status NOT IN ('RESOLVED', 'CLOSED')))
                       AND (:userScopeId IS NULL OR a.id = :userScopeId OR cb.id = :userScopeId)
                       AND (:teamLeadScopeId IS NULL
                            OR a.id = :teamLeadScopeId
@@ -74,8 +74,8 @@ public interface SupportTicketRepository extends JpaRepository<SupportTicket, Lo
                       AND (:priority IS NULL OR t.priority = :priority)
                       AND (:category IS NULL OR t.category = :category)
                       AND (:contactId IS NULL OR ct.id = :contactId)
-                      AND (:slaBreachedOnly = false
-                           OR (t.slaDueAt IS NOT NULL AND t.slaDueAt < :now AND t.status NOT IN ('RESOLVED', 'CLOSED')))
+                      AND (:slaBefore IS NULL
+                           OR (t.slaDueAt IS NOT NULL AND t.slaDueAt < :slaBefore AND t.status NOT IN ('RESOLVED', 'CLOSED')))
                       AND (:userScopeId IS NULL OR a.id = :userScopeId OR cb.id = :userScopeId)
                       AND (:teamLeadScopeId IS NULL
                            OR a.id = :teamLeadScopeId
@@ -96,8 +96,7 @@ public interface SupportTicketRepository extends JpaRepository<SupportTicket, Lo
             @Param("priority") TicketPriority priority,
             @Param("category") TicketCategory category,
             @Param("contactId") Long contactId,
-            @Param("slaBreachedOnly") boolean slaBreachedOnly,
-            @Param("now") Instant now,
+            @Param("slaBefore") Instant slaBefore,
             @Param("userScopeId") Long userScopeId,
             @Param("teamLeadScopeId") Long teamLeadScopeId,
             Pageable pageable

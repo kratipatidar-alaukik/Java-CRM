@@ -18,7 +18,7 @@
     <description>Single-Company Modular Monolith CRM Backend</description>
 
     <properties>
-        <java.version>24</java.version>
+        <java.version>21</java.version>
         <lombok.version>1.18.48</lombok.version>
         <jjwt.version>0.13.0</jjwt.version>
         <springdoc.version>3.2.1</springdoc.version>
@@ -90,6 +90,13 @@
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
             <version>${springdoc.version}</version>
+        </dependency>
+
+        <!-- PDF Generation (Quotation PDF Export) -->
+        <dependency>
+            <groupId>com.github.librepdf</groupId>
+            <artifactId>openpdf</artifactId>
+            <version>2.0.3</version>
         </dependency>
 
         <!-- Lombok (1.18.38+ required for Java 24) -->

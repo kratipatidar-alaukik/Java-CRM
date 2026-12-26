@@ -41,7 +41,7 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
                       AND (:contactId IS NULL OR c.id = :contactId)
                       AND (:leadId IS NULL OR t.leadId = :leadId)
                       AND (:dealId IS NULL OR t.dealId = :dealId)
-                      AND (:overdueOnly = false OR (t.dueDate < :now AND t.status IN ('PENDING', 'IN_PROGRESS')))
+                      AND (:overdueBefore IS NULL OR (t.dueDate < :overdueBefore AND t.status IN ('PENDING', 'IN_PROGRESS')))
                       AND (:assigneeScopeId IS NULL OR a.id = :assigneeScopeId)
                       AND (:teamLeadScopeId IS NULL OR a.id = :teamLeadScopeId OR m.id = :teamLeadScopeId OR tm.teamLead.id = :teamLeadScopeId)
                       AND (:search IS NULL
@@ -59,7 +59,7 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
                       AND (:contactId IS NULL OR c.id = :contactId)
                       AND (:leadId IS NULL OR t.leadId = :leadId)
                       AND (:dealId IS NULL OR t.dealId = :dealId)
-                      AND (:overdueOnly = false OR (t.dueDate < :now AND t.status IN ('PENDING', 'IN_PROGRESS')))
+                      AND (:overdueBefore IS NULL OR (t.dueDate < :overdueBefore AND t.status IN ('PENDING', 'IN_PROGRESS')))
                       AND (:assigneeScopeId IS NULL OR a.id = :assigneeScopeId)
                       AND (:teamLeadScopeId IS NULL OR a.id = :teamLeadScopeId OR m.id = :teamLeadScopeId OR tm.teamLead.id = :teamLeadScopeId)
                       AND (:search IS NULL
@@ -74,8 +74,7 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
             @Param("contactId") Long contactId,
             @Param("leadId") Long leadId,
             @Param("dealId") Long dealId,
-            @Param("overdueOnly") boolean overdueOnly,
-            @Param("now") Instant now,
+            @Param("overdueBefore") Instant overdueBefore,
             @Param("assigneeScopeId") Long assigneeScopeId,
             @Param("teamLeadScopeId") Long teamLeadScopeId,
             Pageable pageable

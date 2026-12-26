@@ -18,8 +18,11 @@ import com.crm.backend.modules.module07_task_followup.entity.TaskStatus;
 import com.crm.backend.modules.module07_task_followup.mapper.TaskMapper;
 import com.crm.backend.modules.module07_task_followup.repository.TaskRepository;
 import com.crm.backend.modules.module07_task_followup.validation.TaskValidator;
+import com.crm.backend.modules.module15_notification_management.entity.NotificationType;
+import com.crm.backend.modules.module15_notification_management.event.CrmNotificationEvent;
 import com.crm.backend.security.principal.CustomUserDetails;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -37,6 +40,7 @@ public class TaskService {
     private final TaskValidator taskValidator;
     private final TaskMapper taskMapper;
     private final AuditLogService auditLogService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public TaskResponse createTask(CreateTaskRequest request, CustomUserDetails actor, String ipAddress) {
@@ -61,6 +65,7 @@ public class TaskService {
         task.setDueDate(request.getDueDate());
 
         Task saved = taskRepository.save(task);
+        notifyTaskAssigned(saved, actorUser);
         auditLogService.log(actorUser, "TASK_CREATED", "Task", saved.getId(), "{\"title\":\"" + saved.getTitle() + "\"}", ipAddress);
 
         return taskMapper.toResponse(saved);
@@ -88,8 +93,7 @@ public class TaskService {
                 contactId,
                 leadId,
                 dealId,
-                overdueOnly,
-                Instant.now(),
+                overdueOnly ? Instant.now() : null,
                 assigneeScopeId,
                 teamLeadScopeId,
                 pageable
@@ -144,6 +148,7 @@ public class TaskService {
 
         task.setAssignee(newAssignee);
         Task saved = taskRepository.save(task);
+        notifyTaskAssigned(saved, actorUser);
         auditLogService.log(actorUser, "TASK_ASSIGNED", "Task", saved.getId(), "{\"assigneeId\":" + newAssignee.getId() + "}", ipAddress);
 
         return taskMapper.toResponse(saved);
@@ -213,6 +218,19 @@ public class TaskService {
                 && target.getTeam().getTeamLead() != null
                 && actorId.equals(target.getTeam().getTeamLead().getId());
         return directReport || teamMember;
+    }
+
+    private void notifyTaskAssigned(Task task, User actorUser) {
+        if (task.getAssignee() != null && !task.getAssignee().getId().equals(actorUser.getId())) {
+            eventPublisher.publishEvent(new CrmNotificationEvent(
+                    task.getAssignee().getId(),
+                    "Task Assigned",
+                    actorUser.getFullName() + " assigned task \"" + task.getTitle() + "\" to you",
+                    NotificationType.TASK_ASSIGNED,
+                    "Task",
+                    task.getId()
+            ));
+        }
     }
 
     private String trimOrNull(String value) {

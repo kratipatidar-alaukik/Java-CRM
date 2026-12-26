@@ -16,6 +16,8 @@ public interface ContactRepository extends JpaRepository<Contact, Long> {
 
     Optional<Contact> findByEmailIgnoreCase(String email);
 
+    Optional<Contact> findFirstByPhone(String phone);
+
     boolean existsByEmailIgnoreCase(String email);
 
     boolean existsByEmailIgnoreCaseAndIdNot(String email, Long id);

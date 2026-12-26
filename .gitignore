@@ -1,0 +1,14 @@
+# IDE & Editor metadata
+.idea/
+*.iml
+.vscode/
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# Local secrets & environment configs
+.env
+.env.*
+application-dev.yml
+application-local.yml

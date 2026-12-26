@@ -2,30 +2,26 @@ import { Role } from './user.model';
 
 export interface LoginRequest {
   email: string;
-  password?: string;
+  password: string;
 }
 
-export interface UserSummaryResponse {
+export interface AuthUserInfo {
   id: number;
+  firstName: string;
+  lastName: string;
   fullName: string;
-  firstName?: string;
-  lastName?: string;
   email: string;
   role: Role;
-  hierarchyLevel?: number;
+  hierarchyLevel: number;
   teamId?: number;
   teamName?: string;
-  permissions?: string[];
+  permissions: string[];
 }
 
 export interface AuthResponse {
   accessToken: string;
-  refreshToken?: string;
+  refreshToken: string;
   tokenType: string;
   expiresInMs: number;
-  user: UserSummaryResponse;
-}
-
-export interface RefreshTokenRequest {
-  refreshToken: string;
+  user: AuthUserInfo;
 }

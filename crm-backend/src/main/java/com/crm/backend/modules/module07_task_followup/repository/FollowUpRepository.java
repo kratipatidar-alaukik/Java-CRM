@@ -37,9 +37,9 @@ public interface FollowUpRepository extends JpaRepository<FollowUp, Long> {
                       AND (:contactId IS NULL OR c.id = :contactId)
                       AND (:leadId IS NULL OR f.leadId = :leadId)
                       AND (:dealId IS NULL OR f.dealId = :dealId)
-                      AND (:completedOnly IS NULL
-                           OR (:completedOnly = true AND f.completedAt IS NOT NULL)
-                           OR (:completedOnly = false AND f.completedAt IS NULL))
+                      AND (:completionFilter IS NULL
+                           OR (:completionFilter = 'COMPLETED' AND f.completedAt IS NOT NULL)
+                           OR (:completionFilter = 'PENDING' AND f.completedAt IS NULL))
                       AND (:assigneeScopeId IS NULL OR a.id = :assigneeScopeId)
                       AND (:teamLeadScopeId IS NULL OR a.id = :teamLeadScopeId OR m.id = :teamLeadScopeId OR tm.teamLead.id = :teamLeadScopeId)
                     """,
@@ -53,9 +53,9 @@ public interface FollowUpRepository extends JpaRepository<FollowUp, Long> {
                       AND (:contactId IS NULL OR c.id = :contactId)
                       AND (:leadId IS NULL OR f.leadId = :leadId)
                       AND (:dealId IS NULL OR f.dealId = :dealId)
-                      AND (:completedOnly IS NULL
-                           OR (:completedOnly = true AND f.completedAt IS NOT NULL)
-                           OR (:completedOnly = false AND f.completedAt IS NULL))
+                      AND (:completionFilter IS NULL
+                           OR (:completionFilter = 'COMPLETED' AND f.completedAt IS NOT NULL)
+                           OR (:completionFilter = 'PENDING' AND f.completedAt IS NULL))
                       AND (:assigneeScopeId IS NULL OR a.id = :assigneeScopeId)
                       AND (:teamLeadScopeId IS NULL OR a.id = :teamLeadScopeId OR m.id = :teamLeadScopeId OR tm.teamLead.id = :teamLeadScopeId)
                     """
@@ -65,7 +65,7 @@ public interface FollowUpRepository extends JpaRepository<FollowUp, Long> {
             @Param("contactId") Long contactId,
             @Param("leadId") Long leadId,
             @Param("dealId") Long dealId,
-            @Param("completedOnly") Boolean completedOnly,
+            @Param("completionFilter") String completionFilter,
             @Param("assigneeScopeId") Long assigneeScopeId,
             @Param("teamLeadScopeId") Long teamLeadScopeId,
             Pageable pageable

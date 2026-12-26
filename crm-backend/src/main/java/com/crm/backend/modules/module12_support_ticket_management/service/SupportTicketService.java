@@ -25,14 +25,19 @@ import com.crm.backend.modules.module12_support_ticket_management.mapper.Support
 import com.crm.backend.modules.module12_support_ticket_management.repository.SupportTicketRepository;
 import com.crm.backend.modules.module12_support_ticket_management.repository.TicketCommentRepository;
 import com.crm.backend.modules.module12_support_ticket_management.validation.SupportTicketValidator;
+import com.crm.backend.modules.module15_notification_management.entity.NotificationType;
+import com.crm.backend.modules.module15_notification_management.event.CrmNotificationEvent;
 import com.crm.backend.security.principal.CustomUserDetails;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -46,6 +51,7 @@ public class SupportTicketService {
     private final SupportTicketMapper ticketMapper;
     private final SupportTicketValidator ticketValidator;
     private final AuditLogService auditLogService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public TicketResponse createTicket(CreateTicketRequest request, CustomUserDetails actor, String ipAddress) {
@@ -74,6 +80,16 @@ public class SupportTicketService {
         ticket.setCreatedBy(actorUser);
 
         SupportTicket saved = ticketRepository.save(ticket);
+        if (assignedTo != null && !assignedTo.getId().equals(actorUser.getId())) {
+            eventPublisher.publishEvent(new CrmNotificationEvent(
+                    assignedTo.getId(),
+                    "New Ticket Assigned",
+                    actorUser.getFullName() + " assigned " + saved.getTicketNumber() + " (" + saved.getSubject() + ")",
+                    NotificationType.TICKET_UPDATED,
+                    "SupportTicket",
+                    saved.getId()
+            ));
+        }
         auditLogService.log(
                 actorUser,
                 "TICKET_CREATED",
@@ -106,8 +122,7 @@ public class SupportTicketService {
                 priority,
                 category,
                 contactId,
-                slaBreachedOnly,
-                Instant.now(),
+                slaBreachedOnly ? Instant.now() : null,
                 userScopeId,
                 teamLeadScopeId,
                 pageable
@@ -194,6 +209,8 @@ public class SupportTicketService {
         SupportTicket saved = ticketRepository.save(ticket);
         User actorUser = userRepository.findById(actor.getId())
                 .orElseThrow(() -> CrmException.notFound("Authenticated user not found"));
+        notifyTicketParties(saved, actorUser, "Ticket Status Updated",
+                actorUser.getFullName() + " changed " + saved.getTicketNumber() + " to " + saved.getStatus());
         auditLogService.log(
                 actorUser,
                 "TICKET_STATUS_UPDATED",
@@ -223,6 +240,16 @@ public class SupportTicketService {
         SupportTicket saved = ticketRepository.save(ticket);
         User actorUser = userRepository.findById(actor.getId())
                 .orElseThrow(() -> CrmException.notFound("Authenticated user not found"));
+        if (assignee != null && !assignee.getId().equals(actorUser.getId())) {
+            eventPublisher.publishEvent(new CrmNotificationEvent(
+                    assignee.getId(),
+                    "Ticket Assigned",
+                    actorUser.getFullName() + " assigned " + saved.getTicketNumber() + " to you",
+                    NotificationType.TICKET_UPDATED,
+                    "SupportTicket",
+                    saved.getId()
+            ));
+        }
         auditLogService.log(
                 actorUser,
                 "TICKET_ASSIGNED",
@@ -262,6 +289,12 @@ public class SupportTicketService {
         ticket.addComment(comment);
 
         SupportTicket saved = ticketRepository.save(ticket);
+        notifyTicketParties(
+                saved,
+                author,
+                isInternal ? "New Ticket Internal Note" : "New Ticket Reply",
+                author.getFullName() + " commented on " + saved.getTicketNumber()
+        );
         auditLogService.log(
                 author,
                 "TICKET_COMMENT_ADDED",
@@ -414,6 +447,26 @@ public class SupportTicketService {
     private long toLong(Object[] row, int index) {
         if (row == null || index >= row.length || row[index] == null) return 0L;
         return ((Number) row[index]).longValue();
+    }
+
+    private void notifyTicketParties(SupportTicket ticket, User actorUser, String title, String message) {
+        Set<Long> recipients = new LinkedHashSet<>();
+        if (ticket.getAssignedTo() != null && !ticket.getAssignedTo().getId().equals(actorUser.getId())) {
+            recipients.add(ticket.getAssignedTo().getId());
+        }
+        if (ticket.getCreatedBy() != null && !ticket.getCreatedBy().getId().equals(actorUser.getId())) {
+            recipients.add(ticket.getCreatedBy().getId());
+        }
+        for (Long userId : recipients) {
+            eventPublisher.publishEvent(new CrmNotificationEvent(
+                    userId,
+                    title,
+                    message,
+                    NotificationType.TICKET_UPDATED,
+                    "SupportTicket",
+                    ticket.getId()
+            ));
+        }
     }
 
     private String trimOrNull(String value) {

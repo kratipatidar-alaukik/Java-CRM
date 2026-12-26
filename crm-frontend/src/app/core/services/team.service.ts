@@ -3,20 +3,18 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ApiResponse, PagedResponse } from '../models/api-response.model';
-import { Team, User } from '../models/user.model';
+import { Team } from '../models/user.model';
 
-export interface CreateTeamRequest {
+export interface TeamRequest {
   name: string;
   description?: string;
-  teamLeadId?: number;
-  adminId?: number;
+  adminId?: number | null;
+  teamLeadId?: number | null;
+  isActive?: boolean;
 }
 
-export interface UpdateTeamRequest {
-  name: string;
-  description?: string;
-  teamLeadId?: number;
-  adminId?: number;
+export interface TeamMembersRequest {
+  userIds: number[];
 }
 
 @Injectable({
@@ -26,13 +24,11 @@ export class TeamService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = `${environment.apiBaseUrl}/teams`;
 
-  /**
-   * Fetch paginated list of teams with optional search
-   */
   getTeams(
     page: number = 0,
     size: number = environment.defaultPageSize,
-    search?: string
+    search?: string,
+    activeOnly?: boolean
   ): Observable<ApiResponse<PagedResponse<Team>>> {
     let params = new HttpParams()
       .set('page', page.toString())
@@ -41,49 +37,31 @@ export class TeamService {
     if (search && search.trim().length > 0) {
       params = params.set('search', search.trim());
     }
+    if (activeOnly !== undefined && activeOnly !== null) {
+      params = params.set('activeOnly', String(activeOnly));
+    }
 
     return this.http.get<ApiResponse<PagedResponse<Team>>>(this.baseUrl, { params });
   }
 
-  /**
-   * Fetch lightweight list of all active teams for dropdown selectors in forms
-   */
-  getAllTeamsList(): Observable<ApiResponse<Team[]>> {
-    return this.http.get<ApiResponse<Team[]>>(`${this.baseUrl}/all`);
-  }
-
-  /**
-   * Fetch single team by ID
-   */
   getTeamById(id: number): Observable<ApiResponse<Team>> {
     return this.http.get<ApiResponse<Team>>(`${this.baseUrl}/${id}`);
   }
 
-  /**
-   * Create a new team and assign managers
-   */
-  createTeam(request: CreateTeamRequest): Observable<ApiResponse<Team>> {
+  createTeam(request: TeamRequest): Observable<ApiResponse<Team>> {
     return this.http.post<ApiResponse<Team>>(this.baseUrl, request);
   }
 
-  /**
-   * Update an existing team's name, description, or managers
-   */
-  updateTeam(id: number, request: UpdateTeamRequest): Observable<ApiResponse<Team>> {
+  updateTeam(id: number, request: TeamRequest): Observable<ApiResponse<Team>> {
     return this.http.put<ApiResponse<Team>>(`${this.baseUrl}/${id}`, request);
   }
 
-  /**
-   * Delete or archive a team
-   */
-  deleteTeam(id: number): Observable<ApiResponse<void>> {
-    return this.http.delete<ApiResponse<void>>(`${this.baseUrl}/${id}`);
+  assignMembers(teamId: number, userIds: number[]): Observable<ApiResponse<Team>> {
+    const body: TeamMembersRequest = { userIds };
+    return this.http.put<ApiResponse<Team>>(`${this.baseUrl}/${teamId}/members`, body);
   }
 
-  /**
-   * Fetch all employees belonging to a specific team
-   */
-  getTeamMembers(teamId: number): Observable<ApiResponse<User[]>> {
-    return this.http.get<ApiResponse<User[]>>(`${this.baseUrl}/${teamId}/members`);
+  removeMember(teamId: number, userId: number): Observable<ApiResponse<Team>> {
+    return this.http.delete<ApiResponse<Team>>(`${this.baseUrl}/${teamId}/members/${userId}`);
   }
 }

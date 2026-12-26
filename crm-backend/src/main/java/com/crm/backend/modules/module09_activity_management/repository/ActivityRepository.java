@@ -43,7 +43,7 @@ public interface ActivityRepository extends JpaRepository<Activity, Long> {
                       AND (:companyId IS NULL OR a.companyId = :companyId)
                       AND (:leadId IS NULL OR a.leadId = :leadId)
                       AND (:dealId IS NULL OR a.dealId = :dealId)
-                      AND (:pinnedOnly = false OR a.isPinned = true)
+                      AND (:pinnedFilter IS NULL OR a.isPinned = :pinnedFilter)
                       AND (:fromDate IS NULL OR a.occurredAt >= :fromDate)
                       AND (:toDate IS NULL OR a.occurredAt <= :toDate)
                       AND (:userScopeId IS NULL OR u.id = :userScopeId)
@@ -64,7 +64,7 @@ public interface ActivityRepository extends JpaRepository<Activity, Long> {
                       AND (:companyId IS NULL OR a.companyId = :companyId)
                       AND (:leadId IS NULL OR a.leadId = :leadId)
                       AND (:dealId IS NULL OR a.dealId = :dealId)
-                      AND (:pinnedOnly = false OR a.isPinned = true)
+                      AND (:pinnedFilter IS NULL OR a.isPinned = :pinnedFilter)
                       AND (:fromDate IS NULL OR a.occurredAt >= :fromDate)
                       AND (:toDate IS NULL OR a.occurredAt <= :toDate)
                       AND (:userScopeId IS NULL OR u.id = :userScopeId)
@@ -82,7 +82,7 @@ public interface ActivityRepository extends JpaRepository<Activity, Long> {
             @Param("companyId") Long companyId,
             @Param("leadId") Long leadId,
             @Param("dealId") Long dealId,
-            @Param("pinnedOnly") boolean pinnedOnly,
+            @Param("pinnedFilter") Boolean pinnedFilter,
             @Param("fromDate") Instant fromDate,
             @Param("toDate") Instant toDate,
             @Param("userScopeId") Long userScopeId,

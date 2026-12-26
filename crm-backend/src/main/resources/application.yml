@@ -1,5 +1,9 @@
 server:
   port: ${SERVER_PORT:8080}
+  compression:
+    enabled: true
+    min-response-size: 1024
+    mime-types: application/json,application/xml,text/html,text/xml,text/plain,text/css,application/javascript
 
 spring:
   application:
@@ -13,6 +17,12 @@ spring:
     username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:15}
+      minimum-idle: ${DB_POOL_MIN_IDLE:5}
+      connection-timeout: 20000
+      idle-timeout: 300000
+      max-lifetime: 1200000
 
   jpa:
     database-platform: org.hibernate.dialect.MySQLDialect
@@ -56,6 +66,42 @@ app:
     password: ${SUPER_ADMIN_PASSWORD:}
     first-name: ${SUPER_ADMIN_FIRST_NAME:Super}
     last-name: ${SUPER_ADMIN_LAST_NAME:Admin}
+
+  ai:
+    enabled: ${AI_ENABLED:true}
+    gemini-api-key: ${GEMINI_API_KEY:}
+    gemini-model: ${GEMINI_MODEL:gemini-2.0-flash}
+    gemini-base-url: https://generativelanguage.googleapis.com/v1beta/models
+    timeout-seconds: 12
+
+  communications:
+    mode: ${COMMUNICATION_MODE:MOCK}
+    webhook-secret: ${COMMUNICATION_WEBHOOK_SECRET:crm-dev-webhook-secret}
+    default-sender-email: ${COMMUNICATION_SENDER_EMAIL:crm@enterprise.local}
+    default-sender-phone: ${COMMUNICATION_SENDER_PHONE:+15550100999}
+    whatsapp:
+      enabled: ${WHATSAPP_CLOUD_ENABLED:false}
+      api-version: ${WHATSAPP_API_VERSION:v21.0}
+      base-url: ${WHATSAPP_API_BASE_URL:https://graph.facebook.com}
+      phone-number-id: ${WHATSAPP_PHONE_NUMBER_ID:}
+      access-token: ${WHATSAPP_ACCESS_TOKEN:}
+      verify-token: ${WHATSAPP_WEBHOOK_VERIFY_TOKEN:crm-wa-verify-token}
+      app-secret: ${WHATSAPP_APP_SECRET:}
+      timeout-seconds: 12
+    twilio:
+      enabled: ${TWILIO_WHATSAPP_ENABLED:false}
+      base-url: ${TWILIO_API_BASE_URL:https://api.twilio.com}
+      account-sid: ${TWILIO_ACCOUNT_SID:}
+      auth-token: ${TWILIO_AUTH_TOKEN:}
+      whatsapp-from: ${TWILIO_WHATSAPP_FROM:whatsapp:+14155238886}
+      default-content-sid: ${TWILIO_DEFAULT_CONTENT_SID:}
+      status-callback-url: ${TWILIO_STATUS_CALLBACK_URL:}
+      timeout-seconds: 12
+    callmebot:
+      enabled: ${CALLMEBOT_WHATSAPP_ENABLED:false}
+      base-url: ${CALLMEBOT_BASE_URL:https://api.callmebot.com/whatsapp.php}
+      api-key: ${CALLMEBOT_API_KEY:}
+      timeout-seconds: 15
 
 springdoc:
   api-docs:

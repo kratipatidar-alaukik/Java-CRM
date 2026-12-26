@@ -80,9 +80,10 @@ public class FollowUpService {
     ) {
         Long assigneeScopeId = actor.getRoleName() == RoleName.EMPLOYEE ? actor.getId() : null;
         Long teamLeadScopeId = actor.getRoleName() == RoleName.TEAM_LEAD ? actor.getId() : null;
+        String completionFilter = completedOnly == null ? null : (completedOnly ? "COMPLETED" : "PENDING");
 
         Page<FollowUpResponse> page = followUpRepository
-                .searchFollowUps(type, contactId, leadId, dealId, completedOnly, assigneeScopeId, teamLeadScopeId, pageable)
+                .searchFollowUps(type, contactId, leadId, dealId, completionFilter, assigneeScopeId, teamLeadScopeId, pageable)
                 .map(followUpMapper::toResponse);
 
         return PagedResponse.from(page);

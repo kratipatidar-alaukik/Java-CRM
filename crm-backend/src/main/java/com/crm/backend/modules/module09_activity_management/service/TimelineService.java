@@ -45,7 +45,7 @@ public class TimelineService {
         List<TimelineItemResponse> items = new ArrayList<>();
 
         activityRepository.searchActivities(
-                        null, null, contactId, companyId, leadId, dealId, false,
+                        null, null, contactId, companyId, leadId, dealId, (Boolean) null,
                         null, null, userScopeId, teamLeadScopeId,
                         PageRequest.of(0, fetchSize, Sort.by("occurredAt").descending())
                 ).getContent().stream()
@@ -55,8 +55,7 @@ public class TimelineService {
         boolean companyOnlyFilter = companyId != null && contactId == null && leadId == null && dealId == null;
         if (!companyOnlyFilter) {
             taskRepository.searchTasks(
-                            null, null, null, contactId, leadId, dealId, false,
-                            Instant.now(), userScopeId, teamLeadScopeId,
+                            null, null, null, contactId, leadId, dealId, null, userScopeId, teamLeadScopeId,
                             PageRequest.of(0, fetchSize, Sort.by("dueDate").descending())
                     ).getContent().stream()
                     .map(t -> TimelineItemResponse.builder()

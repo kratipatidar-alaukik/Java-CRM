@@ -5,14 +5,17 @@ export enum Role {
   EMPLOYEE = 'EMPLOYEE'
 }
 
-// Exported alias for compatibility across services
 export type RoleType = Role | 'SUPER_ADMIN' | 'ADMIN' | 'TEAM_LEAD' | 'EMPLOYEE';
 
 export interface ChangePasswordRequest {
-  currentPassword?: string;
-  oldPassword?: string;
+  currentPassword: string;
   newPassword: string;
-  confirmPassword?: string;
+}
+
+export interface UpdateProfileRequest {
+  firstName: string;
+  lastName: string;
+  phone?: string;
 }
 
 export interface Team {
@@ -26,9 +29,6 @@ export interface Team {
   isActive?: boolean;
   activeMemberCount?: number;
   memberCount?: number;
-  activeDealsCount?: number;
-  totalPipelineValue?: number;
-  status?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -38,38 +38,42 @@ export interface User {
   email: string;
   firstName: string;
   lastName: string;
+  fullName?: string;
+  roleId?: number;
   role: Role;
-  status?: string;
-  department?: string;
+  hierarchyLevel?: number;
   phone?: string;
-  teamId?: number;
-  teamName?: string;
   managerId?: number;
   managerName?: string;
-  enabled?: boolean;
+  teamId?: number;
+  teamName?: string;
+  isActive?: boolean;
+  status?: string;
+  department?: string;
+  lastLoginAt?: string;
   createdAt?: string;
   updatedAt?: string;
 }
 
 export interface CreateUserRequest {
-  email: string;
-  password?: string;
   firstName: string;
   lastName: string;
-  role: Role;
+  email: string;
   phone?: string;
-  teamId?: number;
-  managerId?: number;
+  password: string;
+  role: Role;
+  managerId?: number | null;
+  teamId?: number | null;
 }
 
 export interface UpdateUserRequest {
-  firstName?: string;
-  lastName?: string;
-  role?: Role;
-  status?: string;
-  department?: string;
+  firstName: string;
+  lastName: string;
   phone?: string;
-  teamId?: number;
-  managerId?: number;
-  enabled?: boolean;
+  managerId?: number | null;
+  teamId?: number | null;
+}
+
+export interface UpdateUserStatusRequest {
+  isActive: boolean;
 }

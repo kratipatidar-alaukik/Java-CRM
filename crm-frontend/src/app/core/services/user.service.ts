@@ -7,6 +7,7 @@ import {
   User,
   CreateUserRequest,
   UpdateUserRequest,
+  UpdateProfileRequest,
   ChangePasswordRequest,
   RoleType
 } from '../models/user.model';
@@ -18,15 +19,13 @@ export class UserService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = `${environment.apiBaseUrl}/users`;
 
-  /**
-   * Fetch paginated list of users with optional role, team, and search filtering
-   */
   getUsers(
     page: number = 0,
     size: number = environment.defaultPageSize,
     role?: RoleType,
     teamId?: number,
-    search?: string
+    search?: string,
+    activeOnly?: boolean
   ): Observable<ApiResponse<PagedResponse<User>>> {
     let params = new HttpParams()
       .set('page', page.toString())
@@ -35,8 +34,11 @@ export class UserService {
     if (role) {
       params = params.set('role', role);
     }
-    if (teamId) {
+    if (teamId !== undefined && teamId !== null) {
       params = params.set('teamId', teamId.toString());
+    }
+    if (activeOnly !== undefined && activeOnly !== null) {
+      params = params.set('activeOnly', String(activeOnly));
     }
     if (search && search.trim().length > 0) {
       params = params.set('search', search.trim());
@@ -45,50 +47,27 @@ export class UserService {
     return this.http.get<ApiResponse<PagedResponse<User>>>(this.baseUrl, { params });
   }
 
-  /**
-   * Fetch a single user by ID
-   */
   getUserById(id: number): Observable<ApiResponse<User>> {
     return this.http.get<ApiResponse<User>>(`${this.baseUrl}/${id}`);
   }
 
-  /**
-   * Create a new user (Enforces 4-tier hierarchy)
-   */
   createUser(request: CreateUserRequest): Observable<ApiResponse<User>> {
     return this.http.post<ApiResponse<User>>(this.baseUrl, request);
   }
 
-  /**
-   * Update an existing user's details
-   */
   updateUser(id: number, request: UpdateUserRequest): Observable<ApiResponse<User>> {
     return this.http.put<ApiResponse<User>>(`${this.baseUrl}/${id}`, request);
   }
 
-  /**
-   * Activate or deactivate a user account (Soft-delete / Toggle)
-   */
-  toggleUserStatus(id: number, active: boolean): Observable<ApiResponse<void>> {
-    return this.http.patch<ApiResponse<void>>(`${this.baseUrl}/${id}/status`, { active });
+  updateUserStatus(id: number, isActive: boolean): Observable<ApiResponse<User>> {
+    return this.http.patch<ApiResponse<User>>(`${this.baseUrl}/${id}/status`, { isActive });
   }
 
-  /**
-   * Fetch potential managers for the "Reports To" hierarchy dropdown
-   */
-  getEligibleManagers(role: RoleType): Observable<ApiResponse<User[]>> {
-    const params = new HttpParams().set('subordinateRole', role);
-    return this.http.get<ApiResponse<User[]>>(`${this.baseUrl}/eligible-managers`, { params });
+  updateMyProfile(request: UpdateProfileRequest): Observable<ApiResponse<User>> {
+    return this.http.put<ApiResponse<User>>(`${this.baseUrl}/me/profile`, request);
   }
 
-  /**
-   * Change current user's password
-   */
   changePassword(request: ChangePasswordRequest): Observable<ApiResponse<void>> {
     return this.http.put<ApiResponse<void>>(`${this.baseUrl}/me/password`, request);
-  }
-
-  updateMyProfile(request: { firstName: string; lastName: string; phone?: string }): Observable<ApiResponse<User>> {
-    return this.http.put<ApiResponse<User>>(`${this.baseUrl}/me/profile`, request);
   }
 }

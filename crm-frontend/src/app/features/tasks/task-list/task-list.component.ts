@@ -1,6 +1,7 @@
 import { Component, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { TaskService } from '../../../core/services/task.service';
 import { ContactService } from '../../../core/services/contact.service';
 import { UserService } from '../../../core/services/user.service';
@@ -332,6 +333,7 @@ export class TaskListComponent implements OnInit {
   private taskService = inject(TaskService);
   private contactService = inject(ContactService);
   private userService = inject(UserService);
+  private route = inject(ActivatedRoute);
   userContext = inject(UserContextService);
 
   activeTab: 'TASKS' | 'FOLLOW_UPS' = 'TASKS';
@@ -372,7 +374,15 @@ export class TaskListComponent implements OnInit {
   };
 
   ngOnInit() {
-    this.loadTasks();
+    this.route.queryParamMap.subscribe(params => {
+      const q = params.get('search');
+      if (q !== null) {
+        this.searchQuery = q;
+        this.taskPage = 0;
+        this.activeTab = 'TASKS';
+      }
+      this.loadTasks();
+    });
     this.contactService.getContactSummaries().subscribe({
       next: (res) => (this.contactOptions = res?.data || [])
     });

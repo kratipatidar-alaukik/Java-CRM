@@ -1,6 +1,9 @@
 import { CommonModule } from '@angular/common';
-import { Component, Inject, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
+import { Component, DestroyRef, Inject, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subject, Subscription, debounceTime, distinctUntilChanged } from 'rxjs';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { MatDialog, MatDialogModule, MatDialogRef, MAT_DIALOG_DATA } from '@angular/material/dialog';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
@@ -29,7 +32,7 @@ const LEAD_PRIORITIES: LeadPriority[] = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
       </header>
       <div class="rounded-xl border border-slate-200/80 bg-white p-4 shadow-xs">
         <div class="flex flex-wrap items-center gap-3">
-          <label class="relative min-w-56 flex-1"><span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-lg text-slate-400">search</span><input class="w-full rounded-lg border border-slate-200 py-2 pl-10 pr-3 text-sm outline-none focus:border-blue-500" placeholder="Search leads..." [value]="search" (input)="search = $any($event.target).value; load()" /></label>
+          <label class="relative min-w-56 flex-1"><span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-lg text-slate-400">search</span><input class="w-full rounded-lg border border-slate-200 py-2 pl-10 pr-3 text-sm outline-none focus:border-blue-500" placeholder="Search leads..." [value]="search" (input)="onSearchInput($any($event.target).value)" /></label>
           <select class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" [value]="statusFilter" (change)="statusFilter = $any($event.target).value; load()"><option value="">All statuses</option><option *ngFor="let value of statuses" [value]="value">{{ value }}</option></select>
           <select class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" [value]="priorityFilter" (change)="priorityFilter = $any($event.target).value; load()"><option value="">All priorities</option><option *ngFor="let value of priorities" [value]="value">{{ value }}</option></select>
           <select class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" [value]="sourceFilter" (change)="sourceFilter = $any($event.target).value; load()"><option value="">All sources</option><option *ngFor="let source of sources" [value]="source.id">{{ source.name }}</option></select>
@@ -60,6 +63,7 @@ export class LeadsComponent implements OnInit {
   private readonly companiesApi = inject(CompanyService);
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
+  private readonly route = inject(ActivatedRoute);
   readonly userContext = inject(UserContextService);
   readonly statuses = LEAD_STATUSES;
   readonly priorities = LEAD_PRIORITIES;
@@ -76,13 +80,37 @@ export class LeadsComponent implements OnInit {
   pageSize = 10;
   total = 0;
 
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly search$ = new Subject<string>();
+  private loadSub?: Subscription;
+
   ngOnInit(): void {
     this.api.sources().subscribe({ next: result => this.sources = result.data, error: () => this.snack.open('Unable to load lead sources.', 'Dismiss', { duration: 3500 }) });
-    this.load();
+    this.search$.pipe(
+      debounceTime(300),
+      distinctUntilChanged(),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(() => {
+      this.page = 0;
+      this.load();
+    });
+    this.route.queryParamMap.subscribe(params => {
+      const q = params.get('search');
+      if (q !== null) {
+        this.search = q;
+        this.page = 0;
+      }
+      this.load();
+    });
+  }
+  onSearchInput(value: string): void {
+    this.search = value;
+    this.search$.next(value);
   }
   load(): void {
+    this.loadSub?.unsubscribe();
     this.loading = true;
-    this.api.list({ search: this.search, status: this.statusFilter as LeadStatus || undefined, priority: this.priorityFilter || undefined, sourceId: this.sourceFilter ? Number(this.sourceFilter) : undefined, archived: this.archivedFilter === 'true', page: this.page, size: this.pageSize })
+    this.loadSub = this.api.list({ search: this.search, status: this.statusFilter as LeadStatus || undefined, priority: this.priorityFilter || undefined, sourceId: this.sourceFilter ? Number(this.sourceFilter) : undefined, archived: this.archivedFilter === 'true', page: this.page, size: this.pageSize })
       .subscribe({
         next: result => { this.rows = result.data.content; this.total = result.data.totalElements; this.loading = false; },
         error: () => { this.loading = false; this.snack.open('Unable to load leads.', 'Dismiss', { duration: 4000 }); }

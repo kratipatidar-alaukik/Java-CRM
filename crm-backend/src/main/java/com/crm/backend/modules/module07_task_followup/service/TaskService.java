@@ -85,6 +85,7 @@ public class TaskService {
     ) {
         Long assigneeScopeId = actor.getRoleName() == RoleName.EMPLOYEE ? actor.getId() : null;
         Long teamLeadScopeId = actor.getRoleName() == RoleName.TEAM_LEAD ? actor.getId() : null;
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
 
         Page<TaskResponse> page = taskRepository.searchTasks(
                 trimOrNull(search),
@@ -96,6 +97,7 @@ public class TaskService {
                 overdueOnly ? Instant.now() : null,
                 assigneeScopeId,
                 teamLeadScopeId,
+                excludeSuperAdmin,
                 pageable
         ).map(taskMapper::toResponse);
 
@@ -183,6 +185,9 @@ public class TaskService {
             throw CrmException.forbidden("Employees cannot assign tasks to other users");
         }
         User assignee = taskValidator.validateAssigneeExists(requestedAssigneeId);
+        if (actor.getRoleName() != RoleName.SUPER_ADMIN && assignee.getRoleName() == RoleName.SUPER_ADMIN) {
+            throw CrmException.forbidden("You cannot assign tasks to a Super Admin");
+        }
         if (actor.getRoleName() == RoleName.TEAM_LEAD && !isSelfOrSubordinate(actor.getId(), assignee)) {
             throw CrmException.forbidden("Team Leads can only assign tasks to themselves or their team members");
         }
@@ -198,7 +203,13 @@ public class TaskService {
     }
 
     private void assertCanAccessTask(CustomUserDetails actor, Task task) {
-        if (actor.getRoleName() == RoleName.SUPER_ADMIN || actor.getRoleName() == RoleName.ADMIN) {
+        if (actor.getRoleName() == RoleName.SUPER_ADMIN) {
+            return;
+        }
+        if (task.getAssignee() != null && task.getAssignee().getRoleName() == RoleName.SUPER_ADMIN) {
+            throw CrmException.forbidden("Super Admin tasks are restricted to Super Admin");
+        }
+        if (actor.getRoleName() == RoleName.ADMIN) {
             return;
         }
         if (actor.getRoleName() == RoleName.TEAM_LEAD && isSelfOrSubordinate(actor.getId(), task.getAssignee())) {

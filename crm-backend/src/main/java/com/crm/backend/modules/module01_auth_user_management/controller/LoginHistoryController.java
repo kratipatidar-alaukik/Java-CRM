@@ -4,6 +4,7 @@ import com.crm.backend.common.dto.ApiResponse;
 import com.crm.backend.common.dto.PagedResponse;
 import com.crm.backend.modules.module01_auth_user_management.dto.login_history.LoginHistoryResponse;
 import com.crm.backend.modules.module01_auth_user_management.entity.LoginStatus;
+import com.crm.backend.modules.module01_auth_user_management.entity.RoleName;
 import com.crm.backend.modules.module01_auth_user_management.service.LoginHistoryService;
 import com.crm.backend.security.principal.CustomUserDetails;
 import io.swagger.v3.oas.annotations.Operation;
@@ -38,15 +39,17 @@ public class LoginHistoryController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(defaultValue = "loggedInAt") String sortBy,
-            @RequestParam(defaultValue = "desc") String sortDir
+            @RequestParam(defaultValue = "desc") String sortDir,
+            @AuthenticationPrincipal CustomUserDetails currentUser
     ) {
         Sort sort = "asc".equalsIgnoreCase(sortDir)
                 ? Sort.by(sortBy).ascending()
                 : Sort.by(sortBy).descending();
         Pageable pageable = PageRequest.of(page, Math.min(size, 100), sort);
+        boolean excludeSuperAdmin = currentUser == null || currentUser.getRoleName() != RoleName.SUPER_ADMIN;
 
         return ResponseEntity.ok(ApiResponse.ok(
-                loginHistoryService.searchLoginHistory(userId, status, email, pageable)
+                loginHistoryService.searchLoginHistory(userId, status, email, excludeSuperAdmin, pageable)
         ));
     }
 

@@ -2,12 +2,14 @@ import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, comp
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, Router } from '@angular/router';
-import { Subscription, interval } from 'rxjs';
+import { Subject, Subscription, interval, of } from 'rxjs';
+import { catchError, debounceTime, distinctUntilChanged, switchMap } from 'rxjs/operators';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { UserContextService } from '../../../../core/services/user-context.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { NotificationService } from '../../../../core/services/notification.service';
 import { SettingsService } from '../../../../core/services/settings.service';
+import { GlobalSearchResult, GlobalSearchService } from '../../../../core/services/global-search.service';
 import { CrmNotification } from '../../../../core/models/notification.model';
 import { AiChatWidgetComponent } from '../../ai-chat-widget/ai-chat-widget.component';
 
@@ -304,7 +306,7 @@ interface QuickNavItem {
       <div class="flex-1 flex flex-col min-w-0 overflow-hidden">
 
         <!-- TOP HEADER (devA White Header) -->
-        <header class="h-16 flex-shrink-0 bg-white/95 backdrop-blur-sm border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between gap-3">
+        <header class="relative z-30 h-16 flex-shrink-0 bg-white/95 backdrop-blur-sm border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between gap-3">
 
           <div class="flex items-center gap-3 flex-1 min-w-0">
             <button
@@ -316,34 +318,80 @@ interface QuickNavItem {
               <span class="material-symbols-outlined text-xl">menu</span>
             </button>
 
-            <!-- Quick-Jump Search Bar -->
-            <div class="relative w-full max-w-sm">
-            <span class="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 text-lg">search</span>
+            <!-- Global Quick-Jump & CRM Record Search Bar -->
+            <div class="relative w-full max-w-md" #searchWrapper>
+            <span class="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 text-lg pointer-events-none">search</span>
             <input
               type="text"
               [ngModel]="quickSearch()"
-              (ngModelChange)="quickSearch.set($event); searchOpen.set(true)"
-              (focus)="searchOpen.set(true)"
-              (blur)="closeSearchSoon()"
-              (keydown.escape)="searchOpen.set(false)"
-              (keydown.enter)="jumpToFirstMatch()"
-              placeholder="Jump to module (companies, leads, contacts, deals, invoices)..."
-              class="w-full bg-slate-50 border border-slate-300 rounded-xl pl-10 pr-4 py-2 text-sm text-slate-900 placeholder-slate-500 focus:outline-none focus:border-blue-600 focus:bg-white"
+              (ngModelChange)="onSearchInput($event)"
+              (focus)="onSearchFocus()"
+              (keydown)="onSearchKeydown($event)"
+              placeholder="Search modules, leads, contacts, companies, deals..."
+              aria-label="Global CRM search"
+              class="w-full bg-slate-50 border border-slate-300 rounded-xl pl-10 pr-9 py-2 text-sm text-slate-900 placeholder-slate-500 focus:outline-none focus:border-blue-600 focus:bg-white transition"
             />
+            <button
+              *ngIf="quickSearch().length > 0"
+              type="button"
+              (mousedown)="$event.preventDefault(); clearSearch()"
+              aria-label="Clear search"
+              class="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+            >
+              <span class="material-symbols-outlined text-base">close</span>
+            </button>
+
             <div *ngIf="searchOpen() && quickSearch().trim().length > 0"
-                 class="absolute left-0 right-0 mt-2 bg-white border border-slate-200 rounded-xl shadow-xl z-50 overflow-hidden">
-              <button *ngFor="let item of matchingRoutes()"
-                      type="button"
-                      (mousedown)="navigateTo(item.route)"
-                      class="w-full flex items-center justify-between px-4 py-2.5 text-left text-xs text-slate-700 hover:bg-blue-50 hover:text-blue-900 transition">
-                <span class="flex items-center gap-2.5 font-medium">
-                  <span class="material-symbols-outlined text-base text-blue-700">{{ item.icon }}</span>
-                  {{ item.label }}
-                </span>
-                <span class="text-[11px] text-slate-400">{{ item.route }}</span>
-              </button>
-              <div *ngIf="matchingRoutes().length === 0" class="px-4 py-3 text-xs text-slate-500">
-                No matching module found.
+                 class="absolute left-0 right-0 mt-2 max-h-[26rem] overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-2xl z-50 divide-y divide-slate-100">
+
+              <!-- Matching Modules -->
+              <div *ngIf="matchingRoutes().length > 0" class="py-1.5">
+                <p class="px-3.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Modules</p>
+                <button *ngFor="let item of matchingRoutes(); let idx = index"
+                        type="button"
+                        (mousedown)="$event.preventDefault(); navigateTo(item.route)"
+                        [class.bg-blue-50]="activeSearchIndex() === idx"
+                        class="w-full flex items-center justify-between px-4 py-2 text-left text-xs text-slate-700 hover:bg-blue-50 hover:text-blue-900 transition">
+                  <span class="flex items-center gap-2.5 font-medium">
+                    <span class="material-symbols-outlined text-base text-blue-700">{{ item.icon }}</span>
+                    {{ item.label }}
+                  </span>
+                  <span class="text-[11px] text-slate-400">{{ item.route }}</span>
+                </button>
+              </div>
+
+              <!-- Matching CRM Records -->
+              <div *ngIf="quickSearch().trim().length >= 2" class="py-1.5">
+                <div class="flex items-center justify-between px-3.5 py-1">
+                  <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">CRM Records</p>
+                  <span *ngIf="searchLoading()" class="text-[11px] text-blue-600 flex items-center gap-1">
+                    <span class="material-symbols-outlined text-xs animate-spin">progress_activity</span>
+                    Searching…
+                  </span>
+                </div>
+
+                <button *ngFor="let rec of recordResults(); let rIdx = index"
+                        type="button"
+                        (mousedown)="$event.preventDefault(); navigateToRecord(rec)"
+                        [class.bg-blue-50]="activeSearchIndex() === matchingRoutes().length + rIdx"
+                        class="w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left text-xs text-slate-700 hover:bg-blue-50 hover:text-blue-900 transition">
+                  <span class="min-w-0 flex-1">
+                    <span class="flex items-center gap-2">
+                      <span class="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-600">{{ rec.entityType }}</span>
+                      <span class="truncate font-semibold text-slate-900">{{ rec.title }}</span>
+                    </span>
+                    <span *ngIf="rec.subtitle" class="mt-0.5 block truncate text-[11px] text-slate-500">{{ rec.subtitle }}</span>
+                  </span>
+                  <span *ngIf="rec.badge" class="shrink-0 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700">{{ rec.badge }}</span>
+                </button>
+
+                <div *ngIf="!searchLoading() && recordResults().length === 0 && matchingRoutes().length === 0" class="px-4 py-4 text-center text-xs text-slate-500">
+                  No modules or CRM records found for "{{ quickSearch().trim() }}".
+                </div>
+              </div>
+
+              <div *ngIf="quickSearch().trim().length < 2 && matchingRoutes().length === 0" class="px-4 py-3 text-xs text-slate-500">
+                Type at least 2 characters to search CRM records.
               </div>
             </div>
           </div>
@@ -358,38 +406,54 @@ interface QuickNavItem {
                 class="relative w-9 h-9 rounded-xl bg-white border border-slate-300 flex items-center justify-center text-slate-600 hover:text-blue-800 hover:bg-blue-50 transition">
                 <span class="material-symbols-outlined text-lg">notifications</span>
                 <span *ngIf="notificationService.unreadCount() > 0"
-                      class="absolute -right-2 -top-2 min-w-5 rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-5 text-white">
+                      class="absolute -right-2 -top-2 min-w-5 rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-5 text-white text-center">
                   {{ notificationService.unreadCount() > 99 ? '99+' : notificationService.unreadCount() }}
                 </span>
               </button>
 
               <div *ngIf="notificationsOpen"
-                   class="absolute right-0 top-12 z-50 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl sm:w-96">
+                   class="absolute right-0 top-12 z-50 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl sm:w-96">
                 <div class="flex items-center justify-between border-b border-slate-100 px-4 py-3">
                   <div>
                     <h2 class="text-sm font-semibold text-slate-900">Notifications</h2>
                     <p class="text-xs text-slate-500">{{ notificationService.unreadCount() }} unread</p>
                   </div>
-                  <button type="button" (click)="markAllNotificationsRead()" class="text-xs font-semibold text-blue-700 hover:text-blue-900">
-                    Mark all read
-                  </button>
+                  <div class="flex items-center gap-2">
+                    <button type="button" (click)="loadNotificationsPreview()" title="Refresh notifications"
+                            class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+                      <span class="material-symbols-outlined text-base" [class.animate-spin]="notificationsLoading">refresh</span>
+                    </button>
+                    <button type="button" (click)="markAllNotificationsRead()" [disabled]="notificationService.unreadCount() === 0"
+                            class="text-xs font-semibold text-blue-700 hover:text-blue-900 disabled:opacity-40">
+                      Mark all read
+                    </button>
+                  </div>
                 </div>
-                <div *ngIf="!notificationPreview.length" class="px-4 py-8 text-center text-sm text-slate-500">
+                <div *ngIf="notificationsLoading && !notificationPreview.length" class="px-4 py-6 text-center text-xs text-slate-500">
+                  Loading notifications…
+                </div>
+                <div *ngIf="!notificationsLoading && !notificationPreview.length" class="px-4 py-8 text-center text-sm text-slate-500">
                   You're all caught up.
                 </div>
-                <button *ngFor="let notification of notificationPreview" type="button" (click)="openNotification(notification)"
-                  class="block w-full border-b border-slate-100 px-4 py-3 text-left hover:bg-slate-50">
-                  <span class="flex items-start gap-3">
-                    <span class="mt-1 h-2 w-2 shrink-0 rounded-full" [class]="notification.isRead ? 'bg-slate-300' : 'bg-blue-600'"></span>
-                    <span class="min-w-0 flex-1">
-                      <span class="block truncate text-sm font-medium text-slate-900">{{ notification.title }}</span>
-                      <span class="mt-0.5 block line-clamp-2 text-xs text-slate-500">{{ notification.message }}</span>
-                      <span class="mt-1 block text-[11px] text-slate-400">{{ notification.createdAt | date:'short' }}</span>
+                <div class="max-h-80 overflow-y-auto">
+                  <button *ngFor="let notification of notificationPreview" type="button" (click)="openNotification(notification)"
+                    class="block w-full border-b border-slate-100 px-4 py-3 text-left hover:bg-slate-50 transition"
+                    [class.bg-blue-50/40]="!notification.isRead">
+                    <span class="flex items-start gap-3">
+                      <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full" [class]="notification.isRead ? 'bg-slate-300' : 'bg-blue-600'"></span>
+                      <span class="min-w-0 flex-1">
+                        <span class="flex items-center justify-between gap-2">
+                          <span class="block truncate text-sm font-medium text-slate-900">{{ notification.title }}</span>
+                          <span *ngIf="notification.entityType" class="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">{{ notification.entityType }}</span>
+                        </span>
+                        <span class="mt-0.5 block line-clamp-2 text-xs text-slate-500">{{ notification.message }}</span>
+                        <span class="mt-1 block text-[11px] text-slate-400">{{ notification.createdAt | date:'short' }}</span>
+                      </span>
                     </span>
-                  </span>
-                </button>
+                  </button>
+                </div>
                 <a routerLink="/notifications" (click)="notificationsOpen = false"
-                   class="block px-4 py-3 text-center text-xs font-semibold text-blue-700 hover:bg-blue-50">
+                   class="block border-t border-slate-100 px-4 py-3 text-center text-xs font-semibold text-blue-700 hover:bg-blue-50">
                   View all notifications
                 </a>
               </div>
@@ -431,17 +495,24 @@ export class ShellComponent implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   readonly notificationService = inject(NotificationService);
   private readonly settingsService = inject(SettingsService);
+  private readonly globalSearchService = inject(GlobalSearchService);
   private readonly snack = inject(MatSnackBar);
   private unreadPollSub?: Subscription;
-  private searchBlurTimer?: ReturnType<typeof setTimeout>;
+  private searchSub?: Subscription;
+  private readonly searchQuery$ = new Subject<string>();
 
   @ViewChild('notificationsWrapper') notificationsWrapper?: ElementRef<HTMLElement>;
+  @ViewChild('searchWrapper') searchWrapper?: ElementRef<HTMLElement>;
 
   notificationsOpen = false;
+  notificationsLoading = false;
   notificationPreview: CrmNotification[] = [];
 
   quickSearch = signal('');
   searchOpen = signal(false);
+  searchLoading = signal(false);
+  recordResults = signal<GlobalSearchResult[]>([]);
+  activeSearchIndex = signal(0);
   sidebarOpen = signal(false);
 
   private readonly navItems: QuickNavItem[] = [
@@ -479,7 +550,7 @@ export class ShellComponent implements OnInit, OnDestroy {
     return this.navItems
       .filter(item => (!item.adminOnly || isAdmin) && (!item.managerOnly || isManager))
       .filter(item => !q || item.label.toLowerCase().includes(q) || item.keywords.includes(q) || item.route.includes(q))
-      .slice(0, 7);
+      .slice(0, 5);
   });
 
   ngOnInit(): void {
@@ -494,23 +565,44 @@ export class ShellComponent implements OnInit, OnDestroy {
         this.notificationService.refreshUnreadCount().subscribe({ error: () => {} });
       }
     });
+    this.searchSub = this.searchQuery$.pipe(
+      debounceTime(250),
+      distinctUntilChanged(),
+      switchMap(query => {
+        if (query.length < 2) {
+          this.searchLoading.set(false);
+          return of(null);
+        }
+        this.searchLoading.set(true);
+        return this.globalSearchService.search(query).pipe(catchError(() => of(null)));
+      })
+    ).subscribe(response => {
+      this.searchLoading.set(false);
+      this.recordResults.set(response?.data ?? []);
+    });
   }
 
   ngOnDestroy(): void {
     this.unreadPollSub?.unsubscribe();
-    if (this.searchBlurTimer) {
-      clearTimeout(this.searchBlurTimer);
-    }
+    this.searchSub?.unsubscribe();
   }
 
   @HostListener('document:click', ['$event'])
   onDocumentClick(event: MouseEvent): void {
+    const target = event.target as Node;
     if (
       this.notificationsOpen &&
       this.notificationsWrapper &&
-      !this.notificationsWrapper.nativeElement.contains(event.target as Node)
+      !this.notificationsWrapper.nativeElement.contains(target)
     ) {
       this.notificationsOpen = false;
+    }
+    if (
+      this.searchOpen() &&
+      this.searchWrapper &&
+      !this.searchWrapper.nativeElement.contains(target)
+    ) {
+      this.searchOpen.set(false);
     }
   }
 
@@ -528,47 +620,127 @@ export class ShellComponent implements OnInit, OnDestroy {
     }
   }
 
-  navigateTo(route: string): void {
+  onSearchFocus(): void {
+    if (this.quickSearch().trim().length > 0) {
+      this.searchOpen.set(true);
+    }
+  }
+
+  onSearchInput(value: string): void {
+    const query = (value ?? '').trim();
+    this.quickSearch.set(value ?? '');
+    this.activeSearchIndex.set(0);
+    if (!query) {
+      this.searchOpen.set(false);
+      this.recordResults.set([]);
+      this.searchLoading.set(false);
+      this.searchQuery$.next('');
+      return;
+    }
+    this.searchOpen.set(true);
+    if (query.length >= 2) {
+      this.searchLoading.set(true);
+      this.searchQuery$.next(query);
+    } else {
+      this.searchLoading.set(false);
+      this.recordResults.set([]);
+      this.searchQuery$.next('');
+    }
+  }
+
+  clearSearch(): void {
     this.quickSearch.set('');
+    this.recordResults.set([]);
+    this.searchLoading.set(false);
     this.searchOpen.set(false);
+    this.activeSearchIndex.set(0);
+    this.searchQuery$.next('');
+  }
+
+  onSearchKeydown(event: KeyboardEvent): void {
+    const routes = this.matchingRoutes();
+    const records = this.recordResults();
+    const total = routes.length + records.length;
+
+    if (event.key === 'Escape') {
+      this.searchOpen.set(false);
+      return;
+    }
+    if (event.key === 'ArrowDown' && total > 0) {
+      event.preventDefault();
+      this.searchOpen.set(true);
+      this.activeSearchIndex.set((this.activeSearchIndex() + 1) % total);
+      return;
+    }
+    if (event.key === 'ArrowUp' && total > 0) {
+      event.preventDefault();
+      this.searchOpen.set(true);
+      this.activeSearchIndex.set((this.activeSearchIndex() - 1 + total) % total);
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (total === 0) return;
+      const idx = Math.min(this.activeSearchIndex(), total - 1);
+      if (idx < routes.length) {
+        this.navigateTo(routes[idx].route);
+      } else {
+        this.navigateToRecord(records[idx - routes.length]);
+      }
+    }
+  }
+
+  navigateTo(route: string): void {
+    this.clearSearch();
     this.sidebarOpen.set(false);
     this.router.navigate([route]);
   }
 
-  jumpToFirstMatch(): void {
-    const first = this.matchingRoutes()[0];
-    if (first) {
-      this.navigateTo(first.route);
-    }
-  }
-
-  closeSearchSoon(): void {
-    if (this.searchBlurTimer) {
-      clearTimeout(this.searchBlurTimer);
-    }
-    this.searchBlurTimer = setTimeout(() => this.searchOpen.set(false), 150);
+  navigateToRecord(rec: GlobalSearchResult): void {
+    this.clearSearch();
+    this.sidebarOpen.set(false);
+    this.router.navigate([rec.route], {
+      queryParams: rec.searchTerm ? { search: rec.searchTerm } : undefined
+    });
   }
 
   toggleNotifications(): void {
     this.notificationsOpen = !this.notificationsOpen;
     if (!this.notificationsOpen) return;
-    this.notificationService.list(false, 0, 5).subscribe({
-      next: response => this.notificationPreview = response.data.content,
-      error: () => this.snack.open('Unable to load notifications.', 'Dismiss', { duration: 3500 })
+    this.searchOpen.set(false);
+    this.loadNotificationsPreview();
+  }
+
+  loadNotificationsPreview(): void {
+    this.notificationsLoading = true;
+    this.notificationService.list(false, 0, 6).subscribe({
+      next: response => {
+        this.notificationPreview = response.data.content;
+        this.notificationsLoading = false;
+      },
+      error: () => {
+        this.notificationsLoading = false;
+        this.snack.open('Unable to load notifications.', 'Dismiss', { duration: 3500 });
+      }
     });
-    this.notificationService.refreshUnreadCount().subscribe({
+    this.notificationService.refreshUnreadCount(true).subscribe({
       error: () => {}
     });
   }
 
   openNotification(notification: CrmNotification): void {
     if (!notification.isRead) {
+      notification.isRead = true;
       this.notificationService.markRead(notification.id).subscribe({
-        error: () => this.snack.open('Unable to mark notification as read.', 'Dismiss', { duration: 3500 })
+        error: () => {
+          notification.isRead = false;
+          this.snack.open('Unable to mark notification as read.', 'Dismiss', { duration: 3500 });
+        }
       });
     }
     this.notificationsOpen = false;
-    this.router.navigate(['/notifications']);
+    const targetRoute = this.notificationService.routeForNotification(notification.entityType);
+    this.router.navigate([targetRoute]);
   }
 
   markAllNotificationsRead(): void {

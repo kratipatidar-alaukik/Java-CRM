@@ -48,4 +48,18 @@ export class InvoiceService {
   cancel(id: number): Observable<ApiResponse<void>> {
     return this.http.patch<ApiResponse<void>>(`${this.url}/${id}/cancel`, null);
   }
+
+  downloadPdf(id: number): Observable<Blob> {
+    return this.http.get(`${this.url}/${id}/pdf`, { responseType: 'blob' });
+  }
+
+  sendEmail(
+    id: number,
+    request: { recipientEmail: string; subject?: string; message?: string }
+  ): Observable<ApiResponse<{ status?: string; errorMessage?: string }>> {
+    return this.http.post<ApiResponse<{ status?: string; errorMessage?: string }>>(
+      `${this.url}/${id}/send-email`,
+      request
+    );
+  }
 }

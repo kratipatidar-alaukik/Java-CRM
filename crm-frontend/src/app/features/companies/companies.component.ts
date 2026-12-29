@@ -1,6 +1,9 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, Inject, OnInit, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, Inject, OnInit, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subject, Subscription, debounceTime, distinctUntilChanged } from 'rxjs';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { MatDialog, MatDialogModule, MatDialogRef, MAT_DIALOG_DATA } from '@angular/material/dialog';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
@@ -29,7 +32,7 @@ import { UserContextService } from '../../core/services/user-context.service';
         <div class="flex flex-wrap items-center gap-3">
           <label class="relative min-w-56 flex-1">
             <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-lg text-slate-400">search</span>
-            <input class="w-full rounded-lg border border-slate-200 bg-white py-2 pl-10 pr-3 text-sm text-slate-800 outline-none focus:border-blue-500" placeholder="Search companies..." [value]="search" (input)="search = $any($event.target).value; load()" />
+            <input class="w-full rounded-lg border border-slate-200 bg-white py-2 pl-10 pr-3 text-sm text-slate-800 outline-none focus:border-blue-500" placeholder="Search companies..." [value]="search" (input)="onSearchInput($any($event.target).value)" />
           </label>
           <select class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700" [value]="sizeFilter" (change)="sizeFilter = $any($event.target).value; load()">
             <option value="">All company sizes</option><option value="STARTUP">Startup</option><option value="SMALL">Small</option><option value="MEDIUM">Medium</option><option value="ENTERPRISE">Enterprise</option>
@@ -62,6 +65,7 @@ export class CompaniesComponent implements OnInit {
   private readonly service = inject(CompanyService);
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
+  private readonly route = inject(ActivatedRoute);
   readonly userContext = inject(UserContextService);
   rows: Company[] = [];
   columns = ['company', 'industry', 'size', 'location', 'owner', 'actions'];
@@ -72,15 +76,42 @@ export class CompaniesComponent implements OnInit {
   pageSize = 10;
   total = 0;
 
-  ngOnInit(): void { this.load(); }
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly search$ = new Subject<string>();
+  private loadSub?: Subscription;
+
+  ngOnInit(): void {
+    this.search$.pipe(
+      debounceTime(300),
+      distinctUntilChanged(),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(() => {
+      this.page = 0;
+      this.load();
+    });
+    this.route.queryParamMap.subscribe(params => {
+      const q = params.get('search');
+      if (q !== null) {
+        this.search = q;
+        this.page = 0;
+      }
+      this.load();
+    });
+  }
+
+  onSearchInput(value: string): void {
+    this.search = value;
+    this.search$.next(value);
+  }
 
   location(company: Company): string {
     return [company.city, company.country].filter(value => !!value).join(', ') || '—';
   }
 
   load(): void {
+    this.loadSub?.unsubscribe();
     this.loading = true;
-    this.service.list({ search: this.search, companySize: this.sizeFilter as CompanySize || undefined, page: this.page, size: this.pageSize })
+    this.loadSub = this.service.list({ search: this.search, companySize: this.sizeFilter as CompanySize || undefined, page: this.page, size: this.pageSize })
       .subscribe({
         next: result => { this.rows = result.data.content; this.total = result.data.totalElements; this.loading = false; },
         error: () => { this.loading = false; this.snack.open('Unable to load companies.', 'Dismiss', { duration: 4000 }); }

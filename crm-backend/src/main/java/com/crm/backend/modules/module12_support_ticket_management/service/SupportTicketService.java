@@ -115,6 +115,7 @@ public class SupportTicketService {
     ) {
         Long userScopeId = actor.getRoleName() == RoleName.EMPLOYEE ? actor.getId() : null;
         Long teamLeadScopeId = actor.getRoleName() == RoleName.TEAM_LEAD ? actor.getId() : null;
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
 
         Page<TicketResponse> page = ticketRepository.searchTickets(
                 trimOrNull(search),
@@ -125,6 +126,7 @@ public class SupportTicketService {
                 slaBreachedOnly ? Instant.now() : null,
                 userScopeId,
                 teamLeadScopeId,
+                excludeSuperAdmin,
                 pageable
         ).map(ticketMapper::toResponse);
 
@@ -370,8 +372,9 @@ public class SupportTicketService {
     public TicketSummaryResponse getSummary(CustomUserDetails actor) {
         Long userScopeId = actor.getRoleName() == RoleName.EMPLOYEE ? actor.getId() : null;
         Long teamLeadScopeId = actor.getRoleName() == RoleName.TEAM_LEAD ? actor.getId() : null;
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
 
-        Object[] raw = ticketRepository.getSummaryCounts(Instant.now(), userScopeId, teamLeadScopeId);
+        Object[] raw = ticketRepository.getSummaryCounts(Instant.now(), userScopeId, teamLeadScopeId, excludeSuperAdmin);
         Object[] counts = (raw != null && raw.length == 1 && raw[0] instanceof Object[])
                 ? (Object[]) raw[0]
                 : raw;
@@ -408,8 +411,12 @@ public class SupportTicketService {
         if (actor.getRoleName() == RoleName.EMPLOYEE && !assignedToId.equals(actor.getId())) {
             throw CrmException.forbidden("Employees cannot assign tickets to other agents");
         }
-        return userRepository.findByIdWithDetails(assignedToId)
+        User assignee = userRepository.findByIdWithDetails(assignedToId)
                 .orElseThrow(() -> CrmException.notFound("Assignee user not found"));
+        if (actor.getRoleName() != RoleName.SUPER_ADMIN && assignee.getRoleName() == RoleName.SUPER_ADMIN) {
+            throw CrmException.forbidden("You cannot assign support tickets to a Super Admin");
+        }
+        return assignee;
     }
 
     private Contact resolveContact(Long contactId) {
@@ -419,11 +426,18 @@ public class SupportTicketService {
     }
 
     private void assertCanAccess(CustomUserDetails actor, SupportTicket ticket) {
-        if (actor.getRoleName() == RoleName.SUPER_ADMIN || actor.getRoleName() == RoleName.ADMIN) {
+        if (actor.getRoleName() == RoleName.SUPER_ADMIN) {
             return;
         }
         User assignee = ticket.getAssignedTo();
         User creator = ticket.getCreatedBy();
+        if ((assignee != null && assignee.getRoleName() == RoleName.SUPER_ADMIN)
+                || (assignee == null && creator != null && creator.getRoleName() == RoleName.SUPER_ADMIN)) {
+            throw CrmException.forbidden("Super Admin support tickets are restricted to Super Admin");
+        }
+        if (actor.getRoleName() == RoleName.ADMIN) {
+            return;
+        }
         if ((assignee != null && actor.getId().equals(assignee.getId()))
                 || (creator != null && actor.getId().equals(creator.getId()))) {
             return;

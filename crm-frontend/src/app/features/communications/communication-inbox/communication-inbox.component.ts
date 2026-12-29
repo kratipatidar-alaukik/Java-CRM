@@ -375,11 +375,24 @@ import { User } from '../../../core/models/user.model';
             <p class="text-[11px] text-emerald-800 leading-relaxed">
               <strong>Twilio Sandbox:</strong> Send <strong>"Hi"</strong> once from your phone to the Twilio sandbox number after joining so 24h Free-Form Text opens cleanly (otherwise Twilio asks for a <code>ContentSid</code>). <strong>Meta Cloud API:</strong> Send <strong>hello_world</strong> first.
             </p>
-            <input *ngIf="summary()?.gatewayMode === 'LIVE_TWILIO_WHATSAPP' && composeForm.templateName !== 'hello_world'"
+            <input *ngIf="summary()?.gatewayMode?.includes('LIVE_TWILIO_WHATSAPP') && composeForm.templateName !== 'hello_world'"
                    type="text"
                    [(ngModel)]="composeForm.templateName"
                    placeholder="Optional Twilio ContentSid (e.g. HXb5b6... if outside 24h window)"
                    class="w-full px-3 py-1.5 text-xs border border-emerald-200 rounded-lg bg-white text-slate-800" />
+          </div>
+
+          <div *ngIf="composeForm.channel === 'EMAIL'"
+               class="rounded-xl border px-3 py-2 text-[11px] leading-relaxed"
+               [ngClass]="summary()?.gatewayMode?.includes('LIVE_SMTP_EMAIL')
+                 ? 'border-indigo-200 bg-indigo-50/70 text-indigo-900'
+                 : 'border-amber-200 bg-amber-50/70 text-amber-900'">
+            <ng-container *ngIf="summary()?.gatewayMode?.includes('LIVE_SMTP_EMAIL'); else emailMockHint">
+              <strong>Live SMTP Email Active:</strong> Messages sent here will be delivered directly to the recipient's inbox via SMTP.
+            </ng-container>
+            <ng-template #emailMockHint>
+              <strong>SMTP Mock Fallback:</strong> Email sending is currently simulated in logs until Gmail/SMTP credentials and <code>app.communications.email.enabled: true</code> are set in backend config.
+            </ng-template>
           </div>
 
           <div>
@@ -659,7 +672,7 @@ export class CommunicationInboxComponent implements OnInit {
   }
 
   openCompose(): void {
-    const isMetaLive = this.summary()?.gatewayMode === 'LIVE_WHATSAPP';
+    const isMetaLive = !!this.summary()?.gatewayMode?.includes('LIVE_WHATSAPP');
     this.composeForm = {
       channel: 'WHATSAPP',
       recipientAddress: '',
@@ -679,6 +692,16 @@ export class CommunicationInboxComponent implements OnInit {
   }
 
   onComposeContactOrChannelChange(): void {
+    if (this.composeForm.channel !== 'WHATSAPP' && this.composeForm.body === 'Hello World (Meta WhatsApp Test Template)') {
+      this.composeForm.body = '';
+    } else if (
+      this.composeForm.channel === 'WHATSAPP' &&
+      this.composeForm.templateName === 'hello_world' &&
+      !this.composeForm.body.trim()
+    ) {
+      this.composeForm.body = 'Hello World (Meta WhatsApp Test Template)';
+    }
+
     if (!this.composeForm.contactId) return;
     const contact = this.contacts().find(c => c.id === this.composeForm.contactId);
     if (!contact) return;
@@ -691,8 +714,14 @@ export class CommunicationInboxComponent implements OnInit {
   }
 
   submitCompose(): void {
-    if (!this.composeForm.recipientAddress.trim() || !this.composeForm.body.trim()) {
+    const recipient = this.composeForm.recipientAddress.trim();
+    const body = this.composeForm.body.trim();
+    if (!recipient || !body) {
       this.snack.open('Recipient and message body are required', 'Close', { duration: 3000 });
+      return;
+    }
+    if (this.composeForm.channel === 'EMAIL' && !recipient.includes('@')) {
+      this.snack.open('Please enter a valid recipient email address', 'Close', { duration: 3000 });
       return;
     }
 

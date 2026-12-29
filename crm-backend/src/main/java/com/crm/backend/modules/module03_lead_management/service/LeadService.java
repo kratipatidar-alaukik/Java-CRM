@@ -128,9 +128,10 @@ public class LeadService {
 
         Boolean effectiveArchived = archived != null ? archived : Boolean.FALSE;
         String normalizedSearch = trimOrNull(search);
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
 
         Page<LeadResponse> page = leadRepository
-                .searchLeads(normalizedSearch, status, priority, sourceId, effectiveAssignedToId, effectiveArchived, pageable)
+                .searchLeads(normalizedSearch, status, priority, sourceId, effectiveAssignedToId, effectiveArchived, excludeSuperAdmin, pageable)
                 .map(leadMapper::toResponse);
 
         return PagedResponse.from(page);
@@ -266,9 +267,15 @@ public class LeadService {
     }
 
     public void assertCanAccessLead(CustomUserDetails actor, Lead lead) {
-        if (actor.getRoleName() == RoleName.SUPER_ADMIN
-                || actor.getRoleName() == RoleName.ADMIN
-                || actor.getRoleName() == RoleName.TEAM_LEAD) {
+        if (actor.getRoleName() == RoleName.SUPER_ADMIN) {
+            return;
+        }
+        boolean ownedBySuperAdmin = (lead.getAssignedTo() != null && lead.getAssignedTo().getRoleName() == RoleName.SUPER_ADMIN)
+                || (lead.getAssignedTo() == null && lead.getCreatedBy() != null && lead.getCreatedBy().getRoleName() == RoleName.SUPER_ADMIN);
+        if (ownedBySuperAdmin) {
+            throw CrmException.forbidden("Super Admin leads are restricted to Super Admin");
+        }
+        if (actor.getRoleName() == RoleName.ADMIN || actor.getRoleName() == RoleName.TEAM_LEAD) {
             return;
         }
         boolean isAssignee = lead.getAssignedTo() != null && actor.getId().equals(lead.getAssignedTo().getId());
@@ -310,6 +317,9 @@ public class LeadService {
         }
         User assignee = userRepository.findByIdWithDetails(assignedToId)
                 .orElseThrow(() -> CrmException.notFound("Assignee user not found with id: " + assignedToId));
+        if (actorUser.getRoleName() != RoleName.SUPER_ADMIN && assignee.getRoleName() == RoleName.SUPER_ADMIN) {
+            throw CrmException.forbidden("You cannot assign leads to a Super Admin");
+        }
         if (!Boolean.TRUE.equals(assignee.getIsActive())) {
             throw CrmException.badRequest("Cannot assign lead to a deactivated user");
         }

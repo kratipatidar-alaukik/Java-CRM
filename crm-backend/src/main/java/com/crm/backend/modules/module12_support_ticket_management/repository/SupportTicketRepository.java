@@ -1,5 +1,6 @@
 package com.crm.backend.modules.module12_support_ticket_management.repository;
 
+import com.crm.backend.modules.module01_auth_user_management.entity.RoleName;
 import com.crm.backend.modules.module12_support_ticket_management.entity.SupportTicket;
 import com.crm.backend.modules.module12_support_ticket_management.entity.TicketCategory;
 import com.crm.backend.modules.module12_support_ticket_management.entity.TicketPriority;
@@ -32,13 +33,33 @@ public interface SupportTicketRepository extends JpaRepository<SupportTicket, Lo
             """)
     Optional<SupportTicket> findByIdWithDetails(@Param("id") Long id);
 
+    default Page<SupportTicket> searchTickets(
+            String search,
+            TicketStatus status,
+            TicketPriority priority,
+            TicketCategory category,
+            Long contactId,
+            Instant slaBefore,
+            Long userScopeId,
+            Long teamLeadScopeId,
+            boolean excludeSuperAdmin,
+            Pageable pageable
+    ) {
+        return searchTicketsWithExcludedRole(
+                search, status, priority, category, contactId, slaBefore, userScopeId, teamLeadScopeId,
+                excludeSuperAdmin ? RoleName.SUPER_ADMIN : null, pageable
+        );
+    }
+
     @Query(
             value = """
                     SELECT t FROM SupportTicket t
                     LEFT JOIN FETCH t.assignedTo a
+                    LEFT JOIN a.role ar
                     LEFT JOIN FETCH a.team atm
                     LEFT JOIN FETCH a.manager am
                     JOIN FETCH t.createdBy cb
+                    JOIN cb.role cbr
                     LEFT JOIN FETCH cb.team ctm
                     LEFT JOIN FETCH cb.manager cm
                     LEFT JOIN FETCH t.contact ct
@@ -56,6 +77,9 @@ public interface SupportTicketRepository extends JpaRepository<SupportTicket, Lo
                            OR cb.id = :teamLeadScopeId
                            OR cm.id = :teamLeadScopeId
                            OR ctm.teamLead.id = :teamLeadScopeId)
+                      AND (:excludedRole IS NULL
+                           OR ((a IS NULL OR ar.name <> :excludedRole)
+                               AND (a IS NOT NULL OR cbr.name <> :excludedRole)))
                       AND (:search IS NULL
                            OR LOWER(t.ticketNumber) LIKE LOWER(CONCAT('%', :search, '%'))
                            OR LOWER(t.subject) LIKE LOWER(CONCAT('%', :search, '%'))
@@ -64,9 +88,11 @@ public interface SupportTicketRepository extends JpaRepository<SupportTicket, Lo
             countQuery = """
                     SELECT COUNT(t) FROM SupportTicket t
                     LEFT JOIN t.assignedTo a
+                    LEFT JOIN a.role ar
                     LEFT JOIN a.team atm
                     LEFT JOIN a.manager am
                     JOIN t.createdBy cb
+                    JOIN cb.role cbr
                     LEFT JOIN cb.team ctm
                     LEFT JOIN cb.manager cm
                     LEFT JOIN t.contact ct
@@ -84,13 +110,16 @@ public interface SupportTicketRepository extends JpaRepository<SupportTicket, Lo
                            OR cb.id = :teamLeadScopeId
                            OR cm.id = :teamLeadScopeId
                            OR ctm.teamLead.id = :teamLeadScopeId)
+                      AND (:excludedRole IS NULL
+                           OR ((a IS NULL OR ar.name <> :excludedRole)
+                               AND (a IS NOT NULL OR cbr.name <> :excludedRole)))
                       AND (:search IS NULL
                            OR LOWER(t.ticketNumber) LIKE LOWER(CONCAT('%', :search, '%'))
                            OR LOWER(t.subject) LIKE LOWER(CONCAT('%', :search, '%'))
                            OR LOWER(COALESCE(t.description, '')) LIKE LOWER(CONCAT('%', :search, '%')))
                     """
     )
-    Page<SupportTicket> searchTickets(
+    Page<SupportTicket> searchTicketsWithExcludedRole(
             @Param("search") String search,
             @Param("status") TicketStatus status,
             @Param("priority") TicketPriority priority,
@@ -99,8 +128,15 @@ public interface SupportTicketRepository extends JpaRepository<SupportTicket, Lo
             @Param("slaBefore") Instant slaBefore,
             @Param("userScopeId") Long userScopeId,
             @Param("teamLeadScopeId") Long teamLeadScopeId,
+            @Param("excludedRole") RoleName excludedRole,
             Pageable pageable
     );
+
+    default Object[] getSummaryCounts(Instant now, Long userScopeId, Long teamLeadScopeId, boolean excludeSuperAdmin) {
+        return getSummaryCountsWithExcludedRole(
+                now, userScopeId, teamLeadScopeId, excludeSuperAdmin ? RoleName.SUPER_ADMIN : null
+        );
+    }
 
     @Query("""
             SELECT
@@ -108,12 +144,16 @@ public interface SupportTicketRepository extends JpaRepository<SupportTicket, Lo
                 SUM(CASE WHEN t.status IN ('OPEN', 'REOPENED') THEN 1 ELSE 0 END),
                 SUM(CASE WHEN t.status IN ('IN_PROGRESS', 'WAITING_ON_CUSTOMER') THEN 1 ELSE 0 END),
                 SUM(CASE WHEN t.status IN ('RESOLVED', 'CLOSED') THEN 1 ELSE 0 END),
-                SUM(CASE WHEN t.slaDueAt IS NOT NULL AND t.slaDueAt < :now AND t.status NOT IN ('RESOLVED', 'CLOSED') THEN 1 ELSE 0 END)
+                SUM(CASE WHEN t.slaDueAt IS NOT NULL AND t.slaDueAt < :now AND t.status NOT IN ('RESOLVED', 'CLOSED') THEN 1 ELSE 0 END),
+                SUM(CASE WHEN t.status = 'OPEN' THEN 1 ELSE 0 END),
+                SUM(CASE WHEN t.status = 'RESOLVED' THEN 1 ELSE 0 END)
             FROM SupportTicket t
             LEFT JOIN t.assignedTo a
+            LEFT JOIN a.role ar
             LEFT JOIN a.team atm
             LEFT JOIN a.manager am
             JOIN t.createdBy cb
+            JOIN cb.role cbr
             LEFT JOIN cb.team ctm
             LEFT JOIN cb.manager cm
             WHERE (:userScopeId IS NULL OR a.id = :userScopeId OR cb.id = :userScopeId)
@@ -124,10 +164,14 @@ public interface SupportTicketRepository extends JpaRepository<SupportTicket, Lo
                    OR cb.id = :teamLeadScopeId
                    OR cm.id = :teamLeadScopeId
                    OR ctm.teamLead.id = :teamLeadScopeId)
+              AND (:excludedRole IS NULL
+                   OR ((a IS NULL OR ar.name <> :excludedRole)
+                       AND (a IS NOT NULL OR cbr.name <> :excludedRole)))
             """)
-    Object[] getSummaryCounts(
+    Object[] getSummaryCountsWithExcludedRole(
             @Param("now") Instant now,
             @Param("userScopeId") Long userScopeId,
-            @Param("teamLeadScopeId") Long teamLeadScopeId
+            @Param("teamLeadScopeId") Long teamLeadScopeId,
+            @Param("excludedRole") RoleName excludedRole
     );
 }

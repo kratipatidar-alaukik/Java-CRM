@@ -23,6 +23,14 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 
     long countByUserIdAndIsReadFalse(Long userId);
 
+    boolean existsByUserIdAndTitleAndEntityTypeAndEntityIdAndCreatedAtAfter(
+            Long userId,
+            String title,
+            String entityType,
+            Long entityId,
+            Instant after
+    );
+
     @Modifying
     @Query("""
             UPDATE Notification n

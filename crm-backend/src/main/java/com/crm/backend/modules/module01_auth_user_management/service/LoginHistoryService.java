@@ -41,11 +41,12 @@ public class LoginHistoryService {
             Long userId,
             LoginStatus status,
             String email,
+            boolean excludeSuperAdmin,
             Pageable pageable
     ) {
         String normalizedEmail = (email == null || email.isBlank()) ? null : email.trim();
         Page<LoginHistoryResponse> page = loginHistoryRepository
-                .searchLoginHistory(userId, status, normalizedEmail, pageable)
+                .searchLoginHistory(userId, status, normalizedEmail, excludeSuperAdmin, pageable)
                 .map(loginHistoryMapper::toResponse);
         return PagedResponse.from(page);
     }

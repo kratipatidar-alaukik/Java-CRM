@@ -57,6 +57,10 @@ public class MeetingController {
                 .body(ApiResponse.ok("Meeting scheduled successfully", created));
     }
 
+    private static final java.util.Set<String> ALLOWED_SORT_FIELDS = java.util.Set.of(
+            "startTime", "endTime", "createdAt", "updatedAt", "title", "status", "meetingType"
+    );
+
     @GetMapping
     @Operation(summary = "List and filter meetings within your hierarchy")
     public ResponseEntity<ApiResponse<PagedResponse<MeetingResponse>>> listMeetings(
@@ -71,13 +75,14 @@ public class MeetingController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(defaultValue = "startTime") String sortBy,
-            @RequestParam(defaultValue = "asc") String sortDir,
+            @RequestParam(defaultValue = "desc") String sortDir,
             @AuthenticationPrincipal CustomUserDetails currentUser
     ) {
+        String safeSortBy = ALLOWED_SORT_FIELDS.contains(sortBy) ? sortBy : "startTime";
         Sort sort = "asc".equalsIgnoreCase(sortDir)
-                ? Sort.by(sortBy).ascending()
-                : Sort.by(sortBy).descending();
-        Pageable pageable = PageRequest.of(page, Math.min(size, 100), sort);
+                ? Sort.by(safeSortBy).ascending()
+                : Sort.by(safeSortBy).descending();
+        Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(Math.max(1, size), 100), sort);
 
         return ResponseEntity.ok(ApiResponse.ok(
                 meetingService.listMeetings(
@@ -90,9 +95,10 @@ public class MeetingController {
     @GetMapping("/summary")
     @Operation(summary = "Get meeting summary KPIs")
     public ResponseEntity<ApiResponse<MeetingSummaryResponse>> getSummary(
+            @RequestParam(required = false) Integer tzOffsetMinutes,
             @AuthenticationPrincipal CustomUserDetails currentUser
     ) {
-        return ResponseEntity.ok(ApiResponse.ok(meetingService.getSummary(currentUser)));
+        return ResponseEntity.ok(ApiResponse.ok(meetingService.getSummary(currentUser, tzOffsetMinutes)));
     }
 
     @GetMapping("/conflicts")

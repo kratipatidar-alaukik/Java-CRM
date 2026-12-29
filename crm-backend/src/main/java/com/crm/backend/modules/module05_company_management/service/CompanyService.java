@@ -78,9 +78,10 @@ public class CompanyService {
 
         String normalizedSearch = trimOrNull(search);
         String normalizedIndustry = trimOrNull(industry);
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
 
         Page<CompanyResponse> page = companyRepository
-                .searchCompanies(normalizedSearch, normalizedIndustry, companySize, activeOnly, effectiveOwnerId, pageable)
+                .searchCompanies(normalizedSearch, normalizedIndustry, companySize, activeOnly, effectiveOwnerId, excludeSuperAdmin, pageable)
                 .map(companyMapper::toResponse);
 
         return PagedResponse.from(page);
@@ -187,15 +188,22 @@ public class CompanyService {
         if (actorUser.getRoleName() == RoleName.EMPLOYEE && !ownerId.equals(actorUser.getId())) {
             throw CrmException.forbidden("Employees can only assign themselves as company owner");
         }
-        return userRepository.findById(ownerId)
+        User owner = userRepository.findById(ownerId)
                 .orElseThrow(() -> CrmException.notFound("Owner user not found with id: " + ownerId));
+        if (actorUser.getRoleName() != RoleName.SUPER_ADMIN && owner.getRoleName() == RoleName.SUPER_ADMIN) {
+            throw CrmException.forbidden("You cannot assign a Super Admin as company owner");
+        }
+        return owner;
     }
 
     private void assertCanAccessCompany(CustomUserDetails actor, Company company) {
-        if (actor.getRoleName() == RoleName.SUPER_ADMIN || actor.getRoleName() == RoleName.ADMIN) {
+        if (actor.getRoleName() == RoleName.SUPER_ADMIN) {
             return;
         }
-        if (actor.getRoleName() == RoleName.TEAM_LEAD) {
+        if (company.getOwner() != null && company.getOwner().getRoleName() == RoleName.SUPER_ADMIN) {
+            throw CrmException.forbidden("Super Admin companies are restricted to Super Admin");
+        }
+        if (actor.getRoleName() == RoleName.ADMIN || actor.getRoleName() == RoleName.TEAM_LEAD) {
             return;
         }
         if (company.getOwner() != null && actor.getId().equals(company.getOwner().getId())) {

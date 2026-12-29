@@ -370,6 +370,23 @@ public class InvoiceService {
                             "invoiceNumber", invoice.getInvoiceNumber()
                     )
             );
+            Set<Long> overdueRecipients = new LinkedHashSet<>();
+            if (invoice.getCreatedBy() != null) {
+                overdueRecipients.add(invoice.getCreatedBy().getId());
+            }
+            if (invoice.getDeal() != null && invoice.getDeal().getAssignedTo() != null) {
+                overdueRecipients.add(invoice.getDeal().getAssignedTo().getId());
+            }
+            for (Long recipientId : overdueRecipients) {
+                eventPublisher.publishEvent(new CrmNotificationEvent(
+                        recipientId,
+                        "Invoice Overdue",
+                        "Invoice " + invoice.getInvoiceNumber() + " has passed its due date.",
+                        NotificationType.INVOICE_ISSUED,
+                        "Invoice",
+                        invoice.getId()
+                ));
+            }
         }
         return overdue.size();
     }

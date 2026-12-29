@@ -47,6 +47,20 @@ spring:
     baseline-on-migrate: false
     validate-on-migrate: true
     out-of-order: false
+  mail:
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: ${MAIL_SMTP_AUTH:true}
+          starttls:
+            enable: ${MAIL_SMTP_STARTTLS:true}
+          connectiontimeout: 10000
+          timeout: 10000
+          writetimeout: 10000
 
 app:
   cors:
@@ -79,6 +93,11 @@ app:
     webhook-secret: ${COMMUNICATION_WEBHOOK_SECRET:crm-dev-webhook-secret}
     default-sender-email: ${COMMUNICATION_SENDER_EMAIL:crm@enterprise.local}
     default-sender-phone: ${COMMUNICATION_SENDER_PHONE:+15550100999}
+    email:
+      enabled: ${EMAIL_SMTP_ENABLED:false}
+      from-address: ${EMAIL_FROM_ADDRESS:${COMMUNICATION_SENDER_EMAIL:crm@enterprise.local}}
+      from-name: ${EMAIL_FROM_NAME:Enterprise CRM}
+      reply-to: ${EMAIL_REPLY_TO:}
     whatsapp:
       enabled: ${WHATSAPP_CLOUD_ENABLED:false}
       api-version: ${WHATSAPP_API_VERSION:v21.0}

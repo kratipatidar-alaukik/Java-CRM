@@ -93,9 +93,10 @@ public class ContactService {
         }
 
         String normalizedSearch = trimOrNull(search);
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
 
         Page<ContactResponse> page = contactRepository
-                .searchContacts(normalizedSearch, companyId, isArchived, ownerScopeId, teamLeadScopeId, pageable)
+                .searchContacts(normalizedSearch, companyId, isArchived, ownerScopeId, teamLeadScopeId, excludeSuperAdmin, pageable)
                 .map(this::toEnrichedResponse);
 
         return PagedResponse.from(page);
@@ -105,8 +106,9 @@ public class ContactService {
     public List<ContactSummaryResponse> listContactSummaries(CustomUserDetails actor) {
         Long ownerScopeId = actor.getRoleName() == RoleName.EMPLOYEE ? actor.getId() : null;
         Long teamLeadScopeId = actor.getRoleName() == RoleName.TEAM_LEAD ? actor.getId() : null;
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
 
-        return contactRepository.findActiveForDropdown(ownerScopeId, teamLeadScopeId).stream()
+        return contactRepository.findActiveForDropdown(ownerScopeId, teamLeadScopeId, excludeSuperAdmin).stream()
                 .map(contactMapper::toSummaryResponse)
                 .toList();
     }
@@ -225,6 +227,9 @@ public class ContactService {
         User targetOwner = userRepository.findByIdWithDetails(requestedOwnerId)
                 .orElseThrow(() -> CrmException.notFound("Owner user not found with id: " + requestedOwnerId));
 
+        if (actor.getRoleName() != RoleName.SUPER_ADMIN && targetOwner.getRoleName() == RoleName.SUPER_ADMIN) {
+            throw CrmException.forbidden("You cannot assign contacts to a Super Admin");
+        }
         if (actor.getRoleName() == RoleName.TEAM_LEAD && !isSelfOrSubordinate(actor.getId(), targetOwner)) {
             throw CrmException.forbidden("Team Leads can only assign contacts to themselves or their team members");
         }
@@ -232,10 +237,16 @@ public class ContactService {
     }
 
     private void assertCanAccessContact(CustomUserDetails actor, Contact contact) {
-        if (actor.getRoleName() == RoleName.SUPER_ADMIN || actor.getRoleName() == RoleName.ADMIN) {
+        if (actor.getRoleName() == RoleName.SUPER_ADMIN) {
             return;
         }
         User owner = contact.getOwner();
+        if (owner != null && owner.getRoleName() == RoleName.SUPER_ADMIN) {
+            throw CrmException.forbidden("Super Admin contacts are restricted to Super Admin");
+        }
+        if (actor.getRoleName() == RoleName.ADMIN) {
+            return;
+        }
         if (actor.getRoleName() == RoleName.TEAM_LEAD && isSelfOrSubordinate(actor.getId(), owner)) {
             return;
         }

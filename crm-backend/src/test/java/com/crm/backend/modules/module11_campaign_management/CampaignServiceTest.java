@@ -7,6 +7,9 @@ import com.crm.backend.modules.module01_auth_user_management.entity.User;
 import com.crm.backend.modules.module01_auth_user_management.repository.UserRepository;
 import com.crm.backend.modules.module01_auth_user_management.service.AuditLogService;
 import com.crm.backend.modules.module04_contact_management.repository.ContactRepository;
+import com.crm.backend.modules.module10_communication_webhooks.dto.CommunicationMessageResponse;
+import com.crm.backend.modules.module10_communication_webhooks.entity.DeliveryStatus;
+import com.crm.backend.modules.module10_communication_webhooks.service.CommunicationService;
 import com.crm.backend.modules.module11_campaign_management.dto.CampaignResponse;
 import com.crm.backend.modules.module11_campaign_management.dto.CreateCampaignRequest;
 import com.crm.backend.modules.module11_campaign_management.entity.Campaign;
@@ -36,6 +39,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -152,5 +159,50 @@ class CampaignServiceTest {
         assertEquals(CampaignStatus.ACTIVE, res.getStatus());
         assertEquals(CampaignMemberStatus.SENT, member.getMemberStatus());
         assertNotNull(member.getSentAt());
+    }
+
+    @Test
+    void launchEmailCampaign_dispatchesViaSmtpCommunicationService() {
+        CommunicationService commService = mock(CommunicationService.class);
+        campaignService.setCommunicationService(commService);
+
+        Campaign campaign = new Campaign();
+        campaign.setId(55L);
+        campaign.setName("Q1 Product Launch");
+        campaign.setSubjectLine("Introducing CRM 2.0");
+        campaign.setContentBody("Check out our new release.");
+        campaign.setCampaignType(CampaignType.EMAIL);
+        campaign.setStatus(CampaignStatus.DRAFT);
+        campaign.setOwner(adminUser);
+        campaign.setCreatedBy(adminUser);
+
+        CampaignMember validMember = new CampaignMember();
+        validMember.setId(10L);
+        validMember.setCampaign(campaign);
+        validMember.setRecipientName("Aarav");
+        validMember.setRecipientEmail("aarav@acme.com");
+        validMember.setMemberStatus(CampaignMemberStatus.TARGETED);
+
+        CampaignMember noEmailMember = new CampaignMember();
+        noEmailMember.setId(11L);
+        noEmailMember.setCampaign(campaign);
+        noEmailMember.setRecipientName("No Email");
+        noEmailMember.setMemberStatus(CampaignMemberStatus.TARGETED);
+
+        when(campaignRepository.findByIdWithDetails(55L)).thenReturn(Optional.of(campaign));
+        when(memberRepository.findByCampaignId(55L)).thenReturn(List.of(validMember, noEmailMember));
+        when(campaignRepository.save(any(Campaign.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(userRepository.findById(5L)).thenReturn(Optional.of(adminUser));
+        when(memberRepository.getCampaignFunnelMetrics(55L)).thenReturn(new Object[]{2L, 1L, 0L, 0L, 1L});
+        when(commService.sendEmailWithAttachment(
+                eq("aarav@acme.com"), eq("Introducing CRM 2.0"), anyString(),
+                isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(adminPrincipal), eq("127.0.0.1")
+        )).thenReturn(CommunicationMessageResponse.builder().status(DeliveryStatus.SENT).build());
+
+        CampaignResponse res = campaignService.launchCampaign(55L, adminPrincipal, "127.0.0.1");
+
+        assertEquals(CampaignStatus.ACTIVE, res.getStatus());
+        assertEquals(CampaignMemberStatus.SENT, validMember.getMemberStatus());
+        assertEquals(CampaignMemberStatus.BOUNCED, noEmailMember.getMemberStatus());
     }
 }

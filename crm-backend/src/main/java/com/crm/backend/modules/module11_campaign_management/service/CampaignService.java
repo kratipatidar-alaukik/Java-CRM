@@ -8,6 +8,9 @@ import com.crm.backend.modules.module01_auth_user_management.repository.UserRepo
 import com.crm.backend.modules.module01_auth_user_management.service.AuditLogService;
 import com.crm.backend.modules.module04_contact_management.entity.Contact;
 import com.crm.backend.modules.module04_contact_management.repository.ContactRepository;
+import com.crm.backend.modules.module10_communication_webhooks.dto.CommunicationMessageResponse;
+import com.crm.backend.modules.module10_communication_webhooks.entity.DeliveryStatus;
+import com.crm.backend.modules.module10_communication_webhooks.service.CommunicationService;
 import com.crm.backend.modules.module11_campaign_management.dto.AddCampaignMembersRequest;
 import com.crm.backend.modules.module11_campaign_management.dto.CampaignMemberResponse;
 import com.crm.backend.modules.module11_campaign_management.dto.CampaignMetricsResponse;
@@ -29,6 +32,7 @@ import com.crm.backend.modules.module11_campaign_management.repository.CampaignR
 import com.crm.backend.modules.module11_campaign_management.validation.CampaignValidator;
 import com.crm.backend.security.principal.CustomUserDetails;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -50,6 +54,12 @@ public class CampaignService {
     private final CampaignMapper campaignMapper;
     private final CampaignValidator campaignValidator;
     private final AuditLogService auditLogService;
+    private CommunicationService communicationService;
+
+    @Autowired(required = false)
+    public void setCommunicationService(CommunicationService communicationService) {
+        this.communicationService = communicationService;
+    }
 
     @Transactional
     public CampaignResponse createCampaign(CreateCampaignRequest request, CustomUserDetails actor, String ipAddress) {
@@ -225,14 +235,58 @@ public class CampaignService {
         List<CampaignMember> members = memberRepository.findByCampaignId(id);
         Instant now = Instant.now();
         int dispatchedCount = 0;
+        boolean sendViaSmtp = campaign.getCampaignType() == CampaignType.EMAIL && communicationService != null;
+        String emailSubject = (campaign.getSubjectLine() != null && !campaign.getSubjectLine().isBlank())
+                ? campaign.getSubjectLine().trim()
+                : campaign.getName();
+        String baseBody = (campaign.getContentBody() != null && !campaign.getContentBody().isBlank())
+                ? campaign.getContentBody().trim()
+                : (campaign.getDescription() != null && !campaign.getDescription().isBlank()
+                        ? campaign.getDescription().trim()
+                        : "Updates from " + campaign.getName());
+
         for (CampaignMember member : members) {
-            if (member.getMemberStatus() == CampaignMemberStatus.TARGETED) {
+            if (member.getMemberStatus() != CampaignMemberStatus.TARGETED) {
+                continue;
+            }
+            if (sendViaSmtp) {
+                String recipientEmail = member.getRecipientEmail() != null ? member.getRecipientEmail().trim() : "";
+                if (recipientEmail.isEmpty() || !recipientEmail.contains("@")) {
+                    member.setMemberStatus(CampaignMemberStatus.BOUNCED);
+                    member.setNotes("Skipped: invalid or missing recipient email");
+                    continue;
+                }
+                String greeting = (member.getRecipientName() != null && !member.getRecipientName().isBlank())
+                        ? "Hello " + member.getRecipientName().trim() + ",\n\n"
+                        : "Hello,\n\n";
+                CommunicationMessageResponse dispatchRes = communicationService.sendEmailWithAttachment(
+                        recipientEmail,
+                        emailSubject,
+                        greeting + baseBody,
+                        member.getContact(),
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        actor,
+                        ipAddress
+                );
+                if (dispatchRes.getStatus() == DeliveryStatus.FAILED) {
+                    member.setMemberStatus(CampaignMemberStatus.BOUNCED);
+                    member.setNotes(dispatchRes.getErrorMessage() != null ? dispatchRes.getErrorMessage() : "SMTP dispatch failed");
+                } else {
+                    member.setMemberStatus(CampaignMemberStatus.SENT);
+                    member.setSentAt(now);
+                    dispatchedCount++;
+                }
+            } else {
                 member.setMemberStatus(CampaignMemberStatus.SENT);
                 member.setSentAt(now);
                 dispatchedCount++;
             }
         }
-        if (dispatchedCount > 0) {
+        if (!members.isEmpty()) {
             memberRepository.saveAll(members);
         }
 

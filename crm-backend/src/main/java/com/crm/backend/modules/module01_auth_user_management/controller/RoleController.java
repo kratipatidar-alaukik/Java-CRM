@@ -33,15 +33,20 @@ public class RoleController {
     @GetMapping
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'TEAM_LEAD')")
     @Operation(summary = "List all roles with their assigned permissions")
-    public ResponseEntity<ApiResponse<List<RoleResponse>>> listRoles() {
-        return ResponseEntity.ok(ApiResponse.ok(roleService.listRoles()));
+    public ResponseEntity<ApiResponse<List<RoleResponse>>> listRoles(
+            @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok(roleService.listRoles(currentUser)));
     }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'TEAM_LEAD')")
     @Operation(summary = "Get a role and its permissions by ID")
-    public ResponseEntity<ApiResponse<RoleResponse>> getRoleById(@PathVariable Long id) {
-        return ResponseEntity.ok(ApiResponse.ok(roleService.getRoleById(id)));
+    public ResponseEntity<ApiResponse<RoleResponse>> getRoleById(
+            @PathVariable Long id,
+            @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok(roleService.getRoleById(id, currentUser)));
     }
 
     @PutMapping("/{id}/permissions")

@@ -141,6 +141,74 @@ public class CommunicationService {
         return mapper.toResponse(saved);
     }
 
+    /**
+     * Dispatches an outbound SMTP email (optionally with an attachment) from commercial, billing,
+     * or campaign modules while recording it in the Module 10 Omnichannel Inbox and audit logs.
+     */
+    @Transactional
+    public CommunicationMessageResponse sendEmailWithAttachment(
+            String recipientEmail,
+            String subject,
+            String body,
+            Contact contact,
+            Lead lead,
+            Deal deal,
+            String attachmentName,
+            byte[] attachmentBytes,
+            String attachmentMimeType,
+            CustomUserDetails currentUser,
+            String ipAddress
+    ) {
+        if (isBlank(recipientEmail) || !recipientEmail.contains("@")) {
+            throw CrmException.badRequest("Valid recipient email address is required");
+        }
+        if (isBlank(body)) {
+            throw CrmException.badRequest("Email body cannot be empty");
+        }
+
+        User sender = userRepository.findByIdWithDetails(currentUser.getId())
+                .orElseThrow(() -> CrmException.notFound("Authenticated user not found"));
+
+        CommunicationMessage msg = new CommunicationMessage();
+        msg.setChannel(CommunicationChannel.EMAIL);
+        msg.setDirection(MessageDirection.OUTBOUND);
+        msg.setStatus(DeliveryStatus.PENDING);
+        msg.setRecipientAddress(recipientEmail.trim());
+        msg.setSenderAddress(resolveSenderAddress(CommunicationChannel.EMAIL, sender));
+        msg.setSubject(trimToNull(subject));
+        msg.setBody(body.trim());
+        msg.setIdempotencyKey("out-" + UUID.randomUUID());
+        msg.setContact(contact);
+        msg.setLead(lead);
+        msg.setDeal(deal);
+        msg.setSentBy(sender);
+        msg.setAssignedTo(contact != null && contact.getOwner() != null ? contact.getOwner() : sender);
+
+        msg = messageRepository.save(msg);
+
+        GatewayDispatchResult result = (attachmentBytes != null && attachmentBytes.length > 0 && !isBlank(attachmentName))
+                ? communicationGateway.sendWithAttachment(msg, attachmentName, attachmentBytes, attachmentMimeType)
+                : communicationGateway.send(msg);
+
+        msg.setProviderMessageId(result.getProviderMessageId());
+        msg.setDispatchedAt(result.getDispatchedAt());
+        msg.setErrorMessage(result.getErrorMessage());
+        msg.setStatus(result.isSuccess()
+                ? (result.getStatus() != null ? result.getStatus() : DeliveryStatus.SENT)
+                : DeliveryStatus.FAILED);
+
+        CommunicationMessage saved = messageRepository.save(msg);
+        auditLogService.log(
+                sender,
+                "COMMUNICATION_SENT",
+                "CommunicationMessage",
+                saved.getId(),
+                "EMAIL dispatched to " + saved.getRecipientAddress() + " (" + saved.getStatus() + ")",
+                ipAddress
+        );
+        return mapper.toResponse(saved);
+    }
+
     @Transactional(noRollbackFor = CrmException.class)
     public CommunicationMessageResponse processInboundWebhook(String rawPayload, String signatureHeader) {
         if (!signatureVerifier.isValid(rawPayload, signatureHeader)) {
@@ -334,6 +402,7 @@ public class CommunicationService {
     ) {
         ScopeFilter scope = resolveScope(currentUser);
         String normalizedSearch = trimToNull(search);
+        boolean excludeSuperAdmin = currentUser.getRoleName() != RoleName.SUPER_ADMIN;
         Page<CommunicationMessage> page = messageRepository.searchMessages(
                 normalizedSearch,
                 channel,
@@ -342,6 +411,7 @@ public class CommunicationService {
                 contactId,
                 scope.userScopeId(),
                 scope.teamLeadScopeId(),
+                excludeSuperAdmin,
                 pageable
         );
         List<CommunicationMessageResponse> items = page.getContent().stream()
@@ -369,7 +439,8 @@ public class CommunicationService {
     @Transactional(readOnly = true)
     public CommunicationSummaryResponse getSummary(CustomUserDetails currentUser) {
         ScopeFilter scope = resolveScope(currentUser);
-        List<Object[]> rows = messageRepository.summarizeCounts(scope.userScopeId(), scope.teamLeadScopeId());
+        boolean excludeSuperAdmin = currentUser.getRoleName() != RoleName.SUPER_ADMIN;
+        List<Object[]> rows = messageRepository.summarizeCounts(scope.userScopeId(), scope.teamLeadScopeId(), excludeSuperAdmin);
 
         long total = 0;
         long outbound = 0;
@@ -427,6 +498,10 @@ public class CommunicationService {
                 .orElseThrow(() -> CrmException.notFound("Authenticated user not found"));
         User assignee = userRepository.findByIdWithDetails(request.getAssignedToId())
                 .orElseThrow(() -> CrmException.notFound("Assignee user not found: " + request.getAssignedToId()));
+
+        if (currentUser.getRoleName() != RoleName.SUPER_ADMIN && assignee.getRoleName() == RoleName.SUPER_ADMIN) {
+            throw CrmException.forbidden("You cannot assign conversations to a Super Admin");
+        }
 
         if (currentUser.getRoleName() == RoleName.TEAM_LEAD) {
             boolean sameTeam = currentUser.getTeamId() != null
@@ -799,7 +874,15 @@ public class CommunicationService {
 
     private void assertCanAccess(CommunicationMessage msg, CustomUserDetails currentUser) {
         RoleName role = currentUser.getRoleName();
-        if (role == RoleName.SUPER_ADMIN || role == RoleName.ADMIN) {
+        if (role == RoleName.SUPER_ADMIN) {
+            return;
+        }
+        boolean ownedBySuperAdmin = (msg.getAssignedTo() != null && msg.getAssignedTo().getRoleName() == RoleName.SUPER_ADMIN)
+                || (msg.getAssignedTo() == null && msg.getSentBy() != null && msg.getSentBy().getRoleName() == RoleName.SUPER_ADMIN);
+        if (ownedBySuperAdmin) {
+            throw CrmException.forbidden("Super Admin communications are restricted to Super Admin");
+        }
+        if (role == RoleName.ADMIN) {
             return;
         }
         Long uid = currentUser.getId();
@@ -868,7 +951,8 @@ public class CommunicationService {
 
     private String resolveSenderAddress(CommunicationChannel channel, User sender) {
         if (channel == CommunicationChannel.EMAIL) {
-            return sender.getEmail() != null ? sender.getEmail() : properties.getDefaultSenderEmail();
+            String fallback = sender.getEmail() != null ? sender.getEmail() : properties.getDefaultSenderEmail();
+            return communicationGateway.resolveSenderAddress(channel, fallback);
         }
         if (channel == CommunicationChannel.WHATSAPP && properties.isTwilioWhatsAppLiveReady()) {
             String from = stripWhatsAppPrefix(properties.getTwilio().getWhatsappFrom());

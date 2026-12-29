@@ -44,6 +44,7 @@ public class DashboardService {
         boolean isEmployee = actor.getRoleName() == RoleName.EMPLOYEE;
         Long scopedUserId = isEmployee ? actor.getId() : null;
         Long teamLeadScopeId = actor.getRoleName() == RoleName.TEAM_LEAD ? actor.getId() : null;
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
 
         ChartSeriesResponse leadsByStatus = leadDashboardQuery.getLeadsByStatus(scopedUserId);
         ChartSeriesResponse leadsBySource = leadDashboardQuery.getLeadsBySource(scopedUserId);
@@ -84,12 +85,10 @@ public class DashboardService {
         BigDecimal totalInvoiced = invoiceTotals[0];
         BigDecimal collectedRevenue = invoiceTotals[1];
 
-        long pendingTasks = taskRepository.searchTasks(
-                null, TaskStatus.PENDING, null, null, null, null, null, scopedUserId, teamLeadScopeId, PageRequest.of(0, 1)
-        ).getTotalElements();
-        long upcomingMeetings = meetingRepository.searchMeetings(
-                null, MeetingStatus.SCHEDULED, null, null, null, null, Instant.now(), null, scopedUserId, teamLeadScopeId, PageRequest.of(0, 1)
-        ).getTotalElements();
+        long pendingTasks = taskRepository.countPendingTasks(scopedUserId, teamLeadScopeId, excludeSuperAdmin);
+        long upcomingMeetings = meetingRepository.countScheduledUpcomingMeetings(
+                Instant.now(), scopedUserId, teamLeadScopeId, excludeSuperAdmin, actor.getId()
+        );
 
         KpiResponse kpis = KpiResponse.builder()
                 .totalLeads(totalLeads)
@@ -116,6 +115,7 @@ public class DashboardService {
                         null,
                         null,
                         null,
+                        excludeSuperAdmin,
                         PageRequest.of(0, 10, Sort.by("createdAt").descending())
                 )
                 .getContent()

@@ -14,8 +14,11 @@ import com.crm.backend.modules.module07_task_followup.entity.FollowUp;
 import com.crm.backend.modules.module07_task_followup.entity.FollowUpType;
 import com.crm.backend.modules.module07_task_followup.mapper.FollowUpMapper;
 import com.crm.backend.modules.module07_task_followup.repository.FollowUpRepository;
+import com.crm.backend.modules.module15_notification_management.entity.NotificationType;
+import com.crm.backend.modules.module15_notification_management.event.CrmNotificationEvent;
 import com.crm.backend.security.principal.CustomUserDetails;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -32,6 +35,7 @@ public class FollowUpService {
     private final ContactRepository contactRepository;
     private final FollowUpMapper followUpMapper;
     private final AuditLogService auditLogService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public FollowUpResponse createFollowUp(FollowUpRequest request, CustomUserDetails actor, String ipAddress) {
@@ -45,6 +49,9 @@ public class FollowUpService {
             }
             assignedTo = userRepository.findByIdWithDetails(request.getAssignedToId())
                     .orElseThrow(() -> CrmException.notFound("Assigned user not found"));
+            if (actor.getRoleName() != RoleName.SUPER_ADMIN && assignedTo.getRoleName() == RoleName.SUPER_ADMIN) {
+                throw CrmException.forbidden("You cannot schedule follow-ups for a Super Admin");
+            }
         }
 
         Contact contact = request.getContactId() != null
@@ -63,6 +70,16 @@ public class FollowUpService {
         fu.setCreatedBy(actorUser);
 
         FollowUp saved = followUpRepository.save(fu);
+        if (!assignedTo.getId().equals(actorUser.getId()) && eventPublisher != null) {
+            eventPublisher.publishEvent(new CrmNotificationEvent(
+                    assignedTo.getId(),
+                    "Follow-Up Scheduled",
+                    actorUser.getFullName() + " scheduled a " + saved.getType() + " follow-up for you",
+                    NotificationType.TASK_ASSIGNED,
+                    "FollowUp",
+                    saved.getId()
+            ));
+        }
         auditLogService.log(actorUser, "FOLLOW_UP_CREATED", "FollowUp", saved.getId(), "{\"type\":\"" + saved.getType() + "\"}", ipAddress);
 
         return followUpMapper.toResponse(saved);
@@ -80,10 +97,11 @@ public class FollowUpService {
     ) {
         Long assigneeScopeId = actor.getRoleName() == RoleName.EMPLOYEE ? actor.getId() : null;
         Long teamLeadScopeId = actor.getRoleName() == RoleName.TEAM_LEAD ? actor.getId() : null;
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
         String completionFilter = completedOnly == null ? null : (completedOnly ? "COMPLETED" : "PENDING");
 
         Page<FollowUpResponse> page = followUpRepository
-                .searchFollowUps(type, contactId, leadId, dealId, completionFilter, assigneeScopeId, teamLeadScopeId, pageable)
+                .searchFollowUps(type, contactId, leadId, dealId, completionFilter, assigneeScopeId, teamLeadScopeId, excludeSuperAdmin, pageable)
                 .map(followUpMapper::toResponse);
 
         return PagedResponse.from(page);
@@ -111,10 +129,16 @@ public class FollowUpService {
     }
 
     private void assertCanAccess(CustomUserDetails actor, FollowUp fu) {
-        if (actor.getRoleName() == RoleName.SUPER_ADMIN || actor.getRoleName() == RoleName.ADMIN) {
+        if (actor.getRoleName() == RoleName.SUPER_ADMIN) {
             return;
         }
         User assignee = fu.getAssignedTo();
+        if (assignee != null && assignee.getRoleName() == RoleName.SUPER_ADMIN) {
+            throw CrmException.forbidden("Super Admin follow-ups are restricted to Super Admin");
+        }
+        if (actor.getRoleName() == RoleName.ADMIN) {
+            return;
+        }
         if (assignee != null && actor.getId().equals(assignee.getId())) {
             return;
         }

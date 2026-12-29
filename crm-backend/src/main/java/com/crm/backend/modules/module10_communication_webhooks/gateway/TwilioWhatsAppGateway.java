@@ -20,6 +20,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
@@ -33,6 +34,13 @@ public class TwilioWhatsAppGateway implements CommunicationGateway {
 
     private final CommunicationProperties properties;
     private final ObjectMapper objectMapper;
+    private final Map<Long, HttpClient> httpClientCache = new ConcurrentHashMap<>();
+
+    private HttpClient clientForTimeout(Duration timeout) {
+        return httpClientCache.computeIfAbsent(timeout.toMillis(), ms ->
+                HttpClient.newBuilder().connectTimeout(Duration.ofMillis(ms)).build()
+        );
+    }
 
     @Override
     public String modeName() {
@@ -105,7 +113,7 @@ public class TwilioWhatsAppGateway implements CommunicationGateway {
 
         try {
             Duration timeout = Duration.ofSeconds(Math.max(3, tw.getTimeoutSeconds()));
-            HttpClient client = HttpClient.newBuilder().connectTimeout(timeout).build();
+            HttpClient client = clientForTimeout(timeout);
 
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(endpoint))

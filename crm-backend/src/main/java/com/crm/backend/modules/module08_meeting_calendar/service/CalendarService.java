@@ -11,7 +11,6 @@ import com.crm.backend.modules.module08_meeting_calendar.repository.MeetingRepos
 import com.crm.backend.modules.module08_meeting_calendar.validation.MeetingValidator;
 import com.crm.backend.security.principal.CustomUserDetails;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -42,24 +41,21 @@ public class CalendarService {
 
         Long userScopeId = actor.getRoleName() == RoleName.EMPLOYEE ? actor.getId() : null;
         Long teamLeadScopeId = actor.getRoleName() == RoleName.TEAM_LEAD ? actor.getId() : null;
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
 
         List<CalendarEventResponse> events = new ArrayList<>();
 
-        meetingRepository.findForCalendarRange(fromDate, toDate, userScopeId, teamLeadScopeId)
+        meetingRepository.findForCalendarRange(fromDate, toDate, userScopeId, teamLeadScopeId, excludeSuperAdmin, actor.getId())
                 .stream()
                 .map(meetingMapper::toCalendarEvent)
                 .forEach(events::add);
 
         if (includeTasks) {
-            List<Task> tasks = taskRepository.searchTasks(
-                    null, null, null, null, null, null, null,
-                    userScopeId, teamLeadScopeId, PageRequest.of(0, 200)
-            ).getContent();
+            List<Task> tasks = taskRepository.findForCalendarRange(
+                    fromDate, toDate, userScopeId, teamLeadScopeId, excludeSuperAdmin
+            );
 
             tasks.stream()
-                    .filter(t -> t.getDueDate() != null
-                            && !t.getDueDate().isBefore(fromDate)
-                            && !t.getDueDate().isAfter(toDate))
                     .map(t -> CalendarEventResponse.builder()
                             .eventKey("TASK-" + t.getId())
                             .sourceId(t.getId())
@@ -78,14 +74,11 @@ public class CalendarService {
         }
 
         if (includeFollowUps) {
-            List<FollowUp> followUps = followUpRepository.searchFollowUps(
-                    null, null, null, null, (String) null, userScopeId, teamLeadScopeId, PageRequest.of(0, 200)
-            ).getContent();
+            List<FollowUp> followUps = followUpRepository.findForCalendarRange(
+                    fromDate, toDate, userScopeId, teamLeadScopeId, excludeSuperAdmin
+            );
 
             followUps.stream()
-                    .filter(f -> f.getScheduledAt() != null
-                            && !f.getScheduledAt().isBefore(fromDate)
-                            && !f.getScheduledAt().isAfter(toDate))
                     .map(f -> CalendarEventResponse.builder()
                             .eventKey("FOLLOW_UP-" + f.getId())
                             .sourceId(f.getId())

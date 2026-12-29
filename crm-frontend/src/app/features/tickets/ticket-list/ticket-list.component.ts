@@ -1,6 +1,7 @@
 import { Component, OnInit, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { TicketService } from '../../../core/services/ticket.service';
 import { ContactService } from '../../../core/services/contact.service';
 import { UserService } from '../../../core/services/user.service';
@@ -473,6 +474,7 @@ export class TicketListComponent implements OnInit {
   private readonly ticketService = inject(TicketService);
   private readonly contactService = inject(ContactService);
   private readonly userService = inject(UserService);
+  private readonly route = inject(ActivatedRoute);
   readonly userContext = inject(UserContextService);
 
   readonly categories: TicketCategory[] = [
@@ -535,7 +537,13 @@ export class TicketListComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadSummary();
-    this.loadTickets(0);
+    this.route.queryParamMap.subscribe(params => {
+      const q = params.get('search');
+      if (q !== null) {
+        this.searchQuery.set(q);
+      }
+      this.loadTickets(0);
+    });
     this.contactService.getContacts(0, 100).subscribe({
       next: res => this.contactsList.set(res.data?.content || [])
     });

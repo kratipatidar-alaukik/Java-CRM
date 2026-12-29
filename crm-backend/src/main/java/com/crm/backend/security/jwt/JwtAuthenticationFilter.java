@@ -50,10 +50,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         try {
-            String email = jwtService.extractEmail(jwt);
+            var claims = jwtService.parseAccessClaims(jwt);
+            String email = claims.getSubject();
             if (email != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-                CustomUserDetails userDetails = userDetailsService.loadUserByUsername(email);
-                if (jwtService.isAccessTokenValid(jwt, userDetails)) {
+                Integer tokenVersion = claims.get(JwtService.CLAIM_TOKEN_VERSION, Integer.class);
+                CustomUserDetails userDetails = userDetailsService.loadUserByUsername(email, tokenVersion);
+                if (jwtService.isAccessClaimsValid(claims, userDetails)) {
                     UsernamePasswordAuthenticationToken authToken =
                             new UsernamePasswordAuthenticationToken(
                                     userDetails,

@@ -2,6 +2,7 @@ package com.crm.backend.modules.module08_meeting_calendar.service;
 
 import com.crm.backend.common.dto.PagedResponse;
 import com.crm.backend.common.exception.CrmException;
+import com.crm.backend.integration.email.MeetingInvitationEvent;
 import com.crm.backend.modules.module01_auth_user_management.entity.RoleName;
 import com.crm.backend.modules.module01_auth_user_management.entity.User;
 import com.crm.backend.modules.module01_auth_user_management.repository.UserRepository;
@@ -88,6 +89,7 @@ public class MeetingService {
 
         Meeting saved = meetingRepository.save(meeting);
         notifyMeetingUsers(saved, actorUser, "Meeting Scheduled", " scheduled a meeting: ");
+        publishMeetingInviteEmails(saved, "Scheduled");
         auditLogService.log(
                 actorUser,
                 "MEETING_CREATED",
@@ -115,8 +117,9 @@ public class MeetingService {
     ) {
         Long userScopeId = actor.getRoleName() == RoleName.EMPLOYEE ? actor.getId() : null;
         Long teamLeadScopeId = actor.getRoleName() == RoleName.TEAM_LEAD ? actor.getId() : null;
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
 
-        Page<MeetingResponse> page = meetingRepository.searchMeetings(
+        Page<Meeting> rawPage = meetingRepository.searchMeetings(
                 trimOrNull(search),
                 status,
                 meetingType,
@@ -127,8 +130,17 @@ public class MeetingService {
                 toDate,
                 userScopeId,
                 teamLeadScopeId,
+                excludeSuperAdmin,
+                actor.getId(),
                 pageable
-        ).map(meetingMapper::toResponse);
+        );
+
+        if (!rawPage.isEmpty()) {
+            List<Long> ids = rawPage.getContent().stream().map(Meeting::getId).toList();
+            meetingRepository.findAllByIdInWithParticipants(ids);
+        }
+
+        Page<MeetingResponse> page = rawPage.map(meetingMapper::toResponse);
 
         return PagedResponse.from(page);
     }
@@ -185,6 +197,7 @@ public class MeetingService {
 
         Meeting saved = meetingRepository.save(meeting);
         notifyMeetingUsers(saved, actorUser, "Meeting Updated", " updated meeting: ");
+        publishMeetingInviteEmails(saved, "Updated");
         auditLogService.log(
                 actorUser,
                 "MEETING_UPDATED",
@@ -218,6 +231,12 @@ public class MeetingService {
         Meeting saved = meetingRepository.save(meeting);
         User actorUser = userRepository.findById(actor.getId())
                 .orElseThrow(() -> CrmException.notFound("Authenticated user not found"));
+        if (saved.getStatus() == MeetingStatus.CANCELLED) {
+            notifyMeetingUsers(saved, actorUser, "Meeting Cancelled", " cancelled meeting: ");
+            publishMeetingInviteEmails(saved, "Cancelled");
+        } else if (saved.getStatus() == MeetingStatus.RESCHEDULED) {
+            publishMeetingInviteEmails(saved, "Rescheduled");
+        }
         auditLogService.log(
                 actorUser,
                 "MEETING_STATUS_UPDATED",
@@ -312,13 +331,23 @@ public class MeetingService {
 
     @Transactional(readOnly = true)
     public MeetingSummaryResponse getSummary(CustomUserDetails actor) {
-        Instant todayStart = LocalDate.now(ZoneOffset.UTC).atStartOfDay().toInstant(ZoneOffset.UTC);
+        return getSummary(actor, null);
+    }
+
+    @Transactional(readOnly = true)
+    public MeetingSummaryResponse getSummary(CustomUserDetails actor, Integer tzOffsetMinutes) {
+        int clampedOffsetMinutes = tzOffsetMinutes != null
+                ? Math.max(-840, Math.min(840, tzOffsetMinutes))
+                : 0;
+        ZoneOffset userZone = ZoneOffset.ofTotalSeconds(-clampedOffsetMinutes * 60);
+        Instant todayStart = LocalDate.now(userZone).atStartOfDay().toInstant(userZone);
         Instant todayEnd = todayStart.plusSeconds(86400);
 
         Long userScopeId = actor.getRoleName() == RoleName.EMPLOYEE ? actor.getId() : null;
         Long teamLeadScopeId = actor.getRoleName() == RoleName.TEAM_LEAD ? actor.getId() : null;
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
 
-        Object[] raw = meetingRepository.getSummaryCounts(todayStart, todayEnd, userScopeId, teamLeadScopeId);
+        Object[] raw = meetingRepository.getSummaryCounts(todayStart, todayEnd, userScopeId, teamLeadScopeId, excludeSuperAdmin, actor.getId());
         Object[] counts = (raw != null && raw.length == 1 && raw[0] instanceof Object[])
                 ? (Object[]) raw[0]
                 : raw;
@@ -339,8 +368,12 @@ public class MeetingService {
         if (actor.getRoleName() == RoleName.EMPLOYEE) {
             throw CrmException.forbidden("Employees cannot schedule meetings for other organizers");
         }
-        return userRepository.findByIdWithDetails(organizerId)
+        User organizer = userRepository.findByIdWithDetails(organizerId)
                 .orElseThrow(() -> CrmException.notFound("Organizer user not found"));
+        if (actor.getRoleName() != RoleName.SUPER_ADMIN && organizer.getRoleName() == RoleName.SUPER_ADMIN) {
+            throw CrmException.forbidden("You cannot assign a Super Admin as meeting organizer");
+        }
+        return organizer;
     }
 
     private Contact resolveContact(Long contactId) {
@@ -359,23 +392,49 @@ public class MeetingService {
         if (requests == null || requests.isEmpty()) {
             return;
         }
+        Set<Long> userIds = new LinkedHashSet<>();
+        Set<Long> contactIds = new LinkedHashSet<>();
         for (MeetingParticipantRequest req : requests) {
+            if (req.getUserId() != null) userIds.add(req.getUserId());
+            if (req.getContactId() != null) contactIds.add(req.getContactId());
+        }
+
+        Map<Long, User> usersById = new HashMap<>();
+        if (!userIds.isEmpty()) {
+            userRepository.findAllById(userIds).forEach(u -> usersById.put(u.getId(), u));
+        }
+        Map<Long, Contact> contactsById = new HashMap<>();
+        if (!contactIds.isEmpty()) {
+            contactRepository.findAllById(contactIds).forEach(c -> contactsById.put(c.getId(), c));
+        }
+
+        Set<String> seenKeys = new LinkedHashSet<>();
+        for (MeetingParticipantRequest req : requests) {
+            String key = participantKey(req.getUserId(), req.getContactId(), req.getExternalEmail());
+            if (!seenKeys.add(key)) {
+                continue;
+            }
+
             MeetingParticipant participant = new MeetingParticipant();
             if (req.getUserId() != null) {
-                User user = userRepository.findById(req.getUserId())
-                        .orElseThrow(() -> CrmException.notFound("Participant user not found: " + req.getUserId()));
+                User user = usersById.get(req.getUserId());
+                if (user == null) {
+                    throw CrmException.notFound("Participant user not found: " + req.getUserId());
+                }
                 participant.setUser(user);
             }
             if (req.getContactId() != null) {
-                Contact contact = contactRepository.findById(req.getContactId())
-                        .orElseThrow(() -> CrmException.notFound("Participant contact not found: " + req.getContactId()));
+                Contact contact = contactsById.get(req.getContactId());
+                if (contact == null) {
+                    throw CrmException.notFound("Participant contact not found: " + req.getContactId());
+                }
                 participant.setContact(contact);
             }
             participant.setExternalEmail(trimOrNull(req.getExternalEmail()));
             participant.setExternalName(trimOrNull(req.getExternalName()));
             participant.setIsRequired(req.getIsRequired() != null ? req.getIsRequired() : true);
 
-            ParticipantStatus previousStatus = existingRsvpMap.get(participantKey(req.getUserId(), req.getContactId(), req.getExternalEmail()));
+            ParticipantStatus previousStatus = existingRsvpMap.get(key);
             participant.setRsvpStatus(previousStatus != null ? previousStatus : ParticipantStatus.INVITED);
 
             meeting.addParticipant(participant);
@@ -405,6 +464,60 @@ public class MeetingService {
                     meeting.getId()
             ));
         }
+    }
+
+    private void publishMeetingInviteEmails(Meeting meeting, String actionLabel) {
+        Map<String, MeetingInvitationEvent.InviteRecipient> recipientsByEmail = new java.util.LinkedHashMap<>();
+
+        if (meeting.getParticipants() != null) {
+            for (MeetingParticipant p : meeting.getParticipants()) {
+                if (p.getExternalEmail() != null && !p.getExternalEmail().isBlank()) {
+                    addInviteRecipient(recipientsByEmail, p.getExternalEmail(), p.getExternalName());
+                }
+                if (p.getContact() != null && p.getContact().getEmail() != null && !p.getContact().getEmail().isBlank()) {
+                    addInviteRecipient(recipientsByEmail, p.getContact().getEmail(), p.getContact().getFullName());
+                }
+                if (p.getUser() != null && p.getUser().getEmail() != null && !p.getUser().getEmail().isBlank()) {
+                    addInviteRecipient(recipientsByEmail, p.getUser().getEmail(), p.getUser().getFullName());
+                }
+            }
+        }
+        if (meeting.getContact() != null && meeting.getContact().getEmail() != null && !meeting.getContact().getEmail().isBlank()) {
+            addInviteRecipient(recipientsByEmail, meeting.getContact().getEmail(), meeting.getContact().getFullName());
+        }
+
+        if (recipientsByEmail.isEmpty()) {
+            return;
+        }
+
+        eventPublisher.publishEvent(new MeetingInvitationEvent(
+                meeting.getId(),
+                actionLabel,
+                meeting.getTitle(),
+                meeting.getMeetingType() != null ? meeting.getMeetingType().name() : "VIDEO_CALL",
+                meeting.getStatus() != null ? meeting.getStatus().name() : "SCHEDULED",
+                meeting.getStartTime(),
+                meeting.getEndTime(),
+                meeting.getLocation(),
+                meeting.getMeetingLink(),
+                meeting.getAgenda(),
+                meeting.getDescription(),
+                meeting.getOrganizer() != null ? meeting.getOrganizer().getFullName() : null,
+                meeting.getOrganizer() != null ? meeting.getOrganizer().getEmail() : null,
+                List.copyOf(recipientsByEmail.values())
+        ));
+    }
+
+    private void addInviteRecipient(
+            Map<String, MeetingInvitationEvent.InviteRecipient> map,
+            String email,
+            String name
+    ) {
+        String normalized = email.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!normalized.contains("@")) {
+            return;
+        }
+        map.putIfAbsent(normalized, new MeetingInvitationEvent.InviteRecipient(email.trim(), name));
     }
 
     private Map<String, ParticipantStatus> buildExistingRsvpMap(Meeting meeting) {
@@ -446,10 +559,16 @@ public class MeetingService {
     }
 
     private boolean canManageByHierarchy(CustomUserDetails actor, Meeting meeting) {
-        if (actor.getRoleName() == RoleName.SUPER_ADMIN || actor.getRoleName() == RoleName.ADMIN) {
+        if (actor.getRoleName() == RoleName.SUPER_ADMIN) {
             return true;
         }
         User organizer = meeting.getOrganizer();
+        if (organizer != null && organizer.getRoleName() == RoleName.SUPER_ADMIN) {
+            return false;
+        }
+        if (actor.getRoleName() == RoleName.ADMIN) {
+            return true;
+        }
         if (organizer != null && actor.getId().equals(organizer.getId())) {
             return true;
         }

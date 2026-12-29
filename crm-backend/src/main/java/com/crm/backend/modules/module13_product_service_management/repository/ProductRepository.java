@@ -22,6 +22,8 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     long countByCategoryId(Long categoryId);
 
+    long countByIsActiveTrue();
+
     @Query("""
             SELECT p FROM Product p
             JOIN FETCH p.category

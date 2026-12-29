@@ -24,15 +24,15 @@ import { AuthService } from '../../../core/services/auth.service';
         </div>
         <h1 class="text-center text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">Set a new password</h1>
         <p class="mx-auto mt-3 max-w-sm text-center leading-6 text-slate-500">
-          Enter your reset token and choose a strong password for your CRM workspace account.
+          Enter the reset verification code from your email and choose a strong password for your CRM account.
         </p>
 
         <form (ngSubmit)="submitReset()" #resetForm="ngForm" class="mt-8 space-y-5">
           <div *ngIf="!tokenFromUrl">
-            <label for="reset-token" class="block text-sm font-semibold text-slate-700">Reset Token</label>
+            <label for="reset-token" class="block text-sm font-semibold text-slate-700">Reset Verification Code</label>
             <input id="reset-token" type="text" name="token" [(ngModel)]="token" required
-              placeholder="Paste your reset token"
-              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-100">
+              placeholder="Paste the verification code sent to your email"
+              class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 font-mono text-sm text-slate-900 outline-none transition placeholder:font-sans placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-100">
           </div>
 
           <div>

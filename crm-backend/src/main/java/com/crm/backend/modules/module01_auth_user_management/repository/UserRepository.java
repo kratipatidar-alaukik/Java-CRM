@@ -55,6 +55,21 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     long countByManagerIdAndIsActiveTrue(Long managerId);
 
+    default Page<User> searchUsers(
+            String search,
+            RoleName roleName,
+            boolean excludeSuperAdmin,
+            Boolean activeOnly,
+            Long teamId,
+            Long managerId,
+            Pageable pageable
+    ) {
+        return searchUsersWithExcludedRole(
+                search, roleName, excludeSuperAdmin ? RoleName.SUPER_ADMIN : null,
+                activeOnly, teamId, managerId, pageable
+        );
+    }
+
     @Query(
             value = """
                     SELECT u FROM User u
@@ -62,6 +77,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
                     LEFT JOIN FETCH u.manager m
                     LEFT JOIN FETCH u.team t
                     WHERE (:roleName IS NULL OR r.name = :roleName)
+                      AND (:excludedRole IS NULL OR r.name <> :excludedRole)
                       AND (:activeOnly IS NULL OR u.isActive = :activeOnly)
                       AND (:teamId IS NULL OR t.id = :teamId)
                       AND (:managerId IS NULL OR m.id = :managerId)
@@ -76,6 +92,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
                     LEFT JOIN u.manager m
                     LEFT JOIN u.team t
                     WHERE (:roleName IS NULL OR r.name = :roleName)
+                      AND (:excludedRole IS NULL OR r.name <> :excludedRole)
                       AND (:activeOnly IS NULL OR u.isActive = :activeOnly)
                       AND (:teamId IS NULL OR t.id = :teamId)
                       AND (:managerId IS NULL OR m.id = :managerId)
@@ -85,9 +102,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
                            OR LOWER(u.email) LIKE LOWER(CONCAT('%', :search, '%')))
                     """
     )
-    Page<User> searchUsers(
+    Page<User> searchUsersWithExcludedRole(
             @Param("search") String search,
             @Param("roleName") RoleName roleName,
+            @Param("excludedRole") RoleName excludedRole,
             @Param("activeOnly") Boolean activeOnly,
             @Param("teamId") Long teamId,
             @Param("managerId") Long managerId,

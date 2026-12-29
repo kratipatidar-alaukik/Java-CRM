@@ -2,6 +2,7 @@ package com.crm.backend.modules.module18_ai_integration.service;
 
 import com.crm.backend.common.exception.CrmException;
 import com.crm.backend.integration.ai.AiProvider;
+import com.crm.backend.modules.module01_auth_user_management.entity.RoleName;
 import com.crm.backend.modules.module01_auth_user_management.repository.UserRepository;
 import com.crm.backend.modules.module03_lead_management.entity.Lead;
 import com.crm.backend.modules.module03_lead_management.entity.LeadPriority;
@@ -90,8 +91,9 @@ public class LeadScoringService {
             factors.add("+12 Priority flagged as " + lead.getPriority().name());
         }
 
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
         long activityCount = activityRepository.searchActivities(
-                null, null, null, null, lead.getId(), null, null, null, null, null, null, PageRequest.of(0, 1)
+                null, null, null, null, lead.getId(), null, null, null, null, null, null, excludeSuperAdmin, PageRequest.of(0, 1)
         ).getTotalElements();
         if (activityCount > 0) {
             int activityBonus = (int) Math.min(15, activityCount * 5);
@@ -100,7 +102,7 @@ public class LeadScoringService {
         }
 
         long taskCount = taskRepository.searchTasks(
-                null, null, null, null, lead.getId(), null, null, null, null, PageRequest.of(0, 1)
+                null, null, null, null, lead.getId(), null, null, null, null, excludeSuperAdmin, PageRequest.of(0, 1)
         ).getTotalElements();
         if (taskCount > 0) {
             score += 5;

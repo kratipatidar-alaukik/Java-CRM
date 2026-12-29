@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @Service
@@ -19,6 +20,18 @@ import java.util.Optional;
 public class GeminiRestAiProvider implements AiProvider {
 
     private final AiProperties aiProperties;
+    private final Map<Integer, RestClient> restClientCache = new ConcurrentHashMap<>();
+
+    private RestClient clientForTimeout(int timeoutMs) {
+        return restClientCache.computeIfAbsent(timeoutMs, ms -> {
+            SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+            requestFactory.setConnectTimeout(Duration.ofMillis(ms));
+            requestFactory.setReadTimeout(Duration.ofMillis(ms));
+            return RestClient.builder()
+                    .requestFactory(requestFactory)
+                    .build();
+        });
+    }
 
     @Override
     public Optional<String> generateText(String systemInstruction, String prompt) {
@@ -27,14 +40,8 @@ public class GeminiRestAiProvider implements AiProvider {
         }
 
         try {
-            SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
             int timeoutMs = Math.max(3, aiProperties.getTimeoutSeconds()) * 1000;
-            requestFactory.setConnectTimeout(Duration.ofMillis(timeoutMs));
-            requestFactory.setReadTimeout(Duration.ofMillis(timeoutMs));
-
-            RestClient client = RestClient.builder()
-                    .requestFactory(requestFactory)
-                    .build();
+            RestClient client = clientForTimeout(timeoutMs);
 
             String url = String.format(
                     "%s/%s:generateContent?key=%s",

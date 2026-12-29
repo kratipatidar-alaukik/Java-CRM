@@ -40,13 +40,14 @@ public class TimelineService {
     ) {
         Long userScopeId = actor.getRoleName() == RoleName.EMPLOYEE ? actor.getId() : null;
         Long teamLeadScopeId = actor.getRoleName() == RoleName.TEAM_LEAD ? actor.getId() : null;
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
 
         int fetchSize = Math.min(Math.max(limit, 10), 100);
         List<TimelineItemResponse> items = new ArrayList<>();
 
         activityRepository.searchActivities(
                         null, null, contactId, companyId, leadId, dealId, (Boolean) null,
-                        null, null, userScopeId, teamLeadScopeId,
+                        null, null, userScopeId, teamLeadScopeId, excludeSuperAdmin,
                         PageRequest.of(0, fetchSize, Sort.by("occurredAt").descending())
                 ).getContent().stream()
                 .map(activityMapper::toTimelineItem)
@@ -55,7 +56,7 @@ public class TimelineService {
         boolean companyOnlyFilter = companyId != null && contactId == null && leadId == null && dealId == null;
         if (!companyOnlyFilter) {
             taskRepository.searchTasks(
-                            null, null, null, contactId, leadId, dealId, null, userScopeId, teamLeadScopeId,
+                            null, null, null, contactId, leadId, dealId, null, userScopeId, teamLeadScopeId, excludeSuperAdmin,
                             PageRequest.of(0, fetchSize, Sort.by("dueDate").descending())
                     ).getContent().stream()
                     .map(t -> TimelineItemResponse.builder()
@@ -78,7 +79,7 @@ public class TimelineService {
                     .forEach(items::add);
 
             followUpRepository.searchFollowUps(
-                            null, contactId, leadId, dealId, null, userScopeId, teamLeadScopeId,
+                            null, contactId, leadId, dealId, null, userScopeId, teamLeadScopeId, excludeSuperAdmin,
                             PageRequest.of(0, fetchSize, Sort.by("scheduledAt").descending())
                     ).getContent().stream()
                     .map(f -> TimelineItemResponse.builder()
@@ -102,7 +103,7 @@ public class TimelineService {
 
             meetingRepository.searchMeetings(
                             null, null, null, contactId, leadId, dealId, null, null,
-                            userScopeId, teamLeadScopeId,
+                            userScopeId, teamLeadScopeId, excludeSuperAdmin, actor.getId(),
                             PageRequest.of(0, fetchSize, Sort.by("startTime").descending())
                     ).getContent().stream()
                     .map(m -> TimelineItemResponse.builder()

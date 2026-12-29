@@ -2,6 +2,7 @@ package com.crm.backend.modules.module18_ai_integration.service;
 
 import com.crm.backend.common.exception.CrmException;
 import com.crm.backend.integration.ai.AiProvider;
+import com.crm.backend.modules.module01_auth_user_management.entity.RoleName;
 import com.crm.backend.modules.module03_lead_management.entity.Lead;
 import com.crm.backend.modules.module03_lead_management.repository.LeadRepository;
 import com.crm.backend.modules.module04_contact_management.entity.Contact;
@@ -61,8 +62,9 @@ public class FollowUpSuggestionService {
                 .orElseThrow(() -> CrmException.notFound("Lead not found"));
         permissionGuard.assertCanAccessLead(actor, lead);
 
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
         long overdueTasks = taskRepository.searchTasks(
-                null, null, null, null, lead.getId(), null, Instant.now(), null, null, PageRequest.of(0, 1)
+                null, null, null, null, lead.getId(), null, Instant.now(), null, null, excludeSuperAdmin, PageRequest.of(0, 1)
         ).getTotalElements();
 
         String title = (lead.getFirstName() + " " + lead.getLastName()).trim();
@@ -141,8 +143,9 @@ public class FollowUpSuggestionService {
                 .orElseThrow(() -> CrmException.notFound("Contact not found"));
         permissionGuard.assertCanAccessContact(actor, contact);
 
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
         long overdueTasks = taskRepository.searchTasks(
-                null, null, null, contact.getId(), null, null, Instant.now(), null, null, PageRequest.of(0, 1)
+                null, null, null, contact.getId(), null, null, Instant.now(), null, null, excludeSuperAdmin, PageRequest.of(0, 1)
         ).getTotalElements();
 
         String action = overdueTasks > 0

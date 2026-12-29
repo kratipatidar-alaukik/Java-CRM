@@ -2,10 +2,14 @@ package com.crm.backend.modules.module14_quotation_invoice.controller;
 
 import com.crm.backend.common.dto.ApiResponse;
 import com.crm.backend.common.dto.PagedResponse;
+import com.crm.backend.modules.module10_communication_webhooks.dto.CommunicationMessageResponse;
+import com.crm.backend.modules.module14_quotation_invoice.dto.SendDocumentEmailRequest;
 import com.crm.backend.modules.module14_quotation_invoice.dto.invoice.CreateInvoiceRequest;
 import com.crm.backend.modules.module14_quotation_invoice.dto.invoice.InvoicePaymentRequest;
 import com.crm.backend.modules.module14_quotation_invoice.dto.invoice.InvoiceResponse;
 import com.crm.backend.modules.module14_quotation_invoice.entity.InvoiceStatus;
+import com.crm.backend.modules.module14_quotation_invoice.service.BillingEmailService;
+import com.crm.backend.modules.module14_quotation_invoice.service.InvoicePdfService;
 import com.crm.backend.modules.module14_quotation_invoice.service.InvoiceService;
 import com.crm.backend.security.principal.CustomUserDetails;
 import io.swagger.v3.oas.annotations.Operation;
@@ -16,7 +20,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -36,6 +42,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class InvoiceController {
 
     private final InvoiceService invoiceService;
+    private final InvoicePdfService invoicePdfService;
+    private final BillingEmailService billingEmailService;
 
     @PostMapping
     @Operation(summary = "Create an invoice (from quotationId or manual items)")
@@ -114,6 +122,34 @@ public class InvoiceController {
     ) {
         InvoiceResponse cancelled = invoiceService.cancelInvoice(id, currentUser, extractClientIp(httpRequest));
         return ResponseEntity.ok(ApiResponse.ok("Invoice cancelled", cancelled));
+    }
+
+    @GetMapping(value = "/{id}/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    @Operation(summary = "Download branded invoice PDF")
+    public ResponseEntity<byte[]> downloadInvoicePdf(@PathVariable Long id) {
+        InvoiceResponse invoice = invoiceService.getInvoiceById(id);
+        byte[] pdfBytes = invoicePdfService.generateInvoicePdf(id);
+        String safeFile = invoice.getInvoiceNumber() != null
+                ? invoice.getInvoiceNumber().replaceAll("[^A-Za-z0-9._-]", "_")
+                : "invoice-" + id;
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + safeFile + ".pdf\"")
+                .contentType(MediaType.APPLICATION_PDF)
+                .body(pdfBytes);
+    }
+
+    @PostMapping("/{id}/send-email")
+    @Operation(summary = "Email invoice with PDF attachment via SMTP")
+    public ResponseEntity<ApiResponse<CommunicationMessageResponse>> sendInvoiceEmail(
+            @PathVariable Long id,
+            @Valid @RequestBody SendDocumentEmailRequest request,
+            @AuthenticationPrincipal CustomUserDetails currentUser,
+            HttpServletRequest httpRequest
+    ) {
+        CommunicationMessageResponse sent = billingEmailService.emailInvoice(
+                id, request, currentUser, extractClientIp(httpRequest)
+        );
+        return ResponseEntity.ok(ApiResponse.ok("Invoice email dispatched", sent));
     }
 
     private String extractClientIp(HttpServletRequest request) {

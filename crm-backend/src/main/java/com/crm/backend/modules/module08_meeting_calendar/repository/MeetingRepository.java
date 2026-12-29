@@ -1,5 +1,6 @@
 package com.crm.backend.modules.module08_meeting_calendar.repository;
 
+import com.crm.backend.modules.module01_auth_user_management.entity.RoleName;
 import com.crm.backend.modules.module08_meeting_calendar.entity.Meeting;
 import com.crm.backend.modules.module08_meeting_calendar.entity.MeetingStatus;
 import com.crm.backend.modules.module08_meeting_calendar.entity.MeetingType;
@@ -30,10 +31,32 @@ public interface MeetingRepository extends JpaRepository<Meeting, Long> {
             """)
     Optional<Meeting> findByIdWithDetails(@Param("id") Long id);
 
+    default Page<Meeting> searchMeetings(
+            String search,
+            MeetingStatus status,
+            MeetingType meetingType,
+            Long contactId,
+            Long leadId,
+            Long dealId,
+            Instant fromDate,
+            Instant toDate,
+            Long userScopeId,
+            Long teamLeadScopeId,
+            boolean excludeSuperAdmin,
+            Long participantScopeId,
+            Pageable pageable
+    ) {
+        return searchMeetingsWithExcludedRole(
+                search, status, meetingType, contactId, leadId, dealId, fromDate, toDate,
+                userScopeId, teamLeadScopeId, excludeSuperAdmin ? RoleName.SUPER_ADMIN : null, participantScopeId, pageable
+        );
+    }
+
     @Query(
             value = """
                     SELECT m FROM Meeting m
                     JOIN FETCH m.organizer o
+                    JOIN o.role r
                     LEFT JOIN FETCH o.team tm
                     LEFT JOIN FETCH o.manager mgr
                     LEFT JOIN FETCH m.contact c
@@ -52,6 +75,9 @@ public interface MeetingRepository extends JpaRepository<Meeting, Long> {
                            OR mgr.id = :teamLeadScopeId
                            OR tm.teamLead.id = :teamLeadScopeId
                            OR EXISTS (SELECT 1 FROM MeetingParticipant mp WHERE mp.meeting = m AND mp.user.id = :teamLeadScopeId))
+                      AND (:excludedRole IS NULL
+                           OR r.name <> :excludedRole
+                           OR EXISTS (SELECT 1 FROM MeetingParticipant mp WHERE mp.meeting = m AND mp.user.id = :participantScopeId))
                       AND (:search IS NULL
                            OR LOWER(m.title) LIKE LOWER(CONCAT('%', :search, '%'))
                            OR LOWER(COALESCE(m.description, '')) LIKE LOWER(CONCAT('%', :search, '%'))
@@ -60,6 +86,7 @@ public interface MeetingRepository extends JpaRepository<Meeting, Long> {
             countQuery = """
                     SELECT COUNT(m) FROM Meeting m
                     JOIN m.organizer o
+                    JOIN o.role r
                     LEFT JOIN o.team tm
                     LEFT JOIN o.manager mgr
                     LEFT JOIN m.contact c
@@ -78,13 +105,16 @@ public interface MeetingRepository extends JpaRepository<Meeting, Long> {
                            OR mgr.id = :teamLeadScopeId
                            OR tm.teamLead.id = :teamLeadScopeId
                            OR EXISTS (SELECT 1 FROM MeetingParticipant mp WHERE mp.meeting = m AND mp.user.id = :teamLeadScopeId))
+                      AND (:excludedRole IS NULL
+                           OR r.name <> :excludedRole
+                           OR EXISTS (SELECT 1 FROM MeetingParticipant mp WHERE mp.meeting = m AND mp.user.id = :participantScopeId))
                       AND (:search IS NULL
                            OR LOWER(m.title) LIKE LOWER(CONCAT('%', :search, '%'))
                            OR LOWER(COALESCE(m.description, '')) LIKE LOWER(CONCAT('%', :search, '%'))
                            OR LOWER(COALESCE(m.location, '')) LIKE LOWER(CONCAT('%', :search, '%')))
                     """
     )
-    Page<Meeting> searchMeetings(
+    Page<Meeting> searchMeetingsWithExcludedRole(
             @Param("search") String search,
             @Param("status") MeetingStatus status,
             @Param("meetingType") MeetingType meetingType,
@@ -95,12 +125,29 @@ public interface MeetingRepository extends JpaRepository<Meeting, Long> {
             @Param("toDate") Instant toDate,
             @Param("userScopeId") Long userScopeId,
             @Param("teamLeadScopeId") Long teamLeadScopeId,
+            @Param("excludedRole") RoleName excludedRole,
+            @Param("participantScopeId") Long participantScopeId,
             Pageable pageable
     );
+
+    default List<Meeting> findForCalendarRange(
+            Instant fromDate,
+            Instant toDate,
+            Long userScopeId,
+            Long teamLeadScopeId,
+            boolean excludeSuperAdmin,
+            Long participantScopeId
+    ) {
+        return findForCalendarRangeWithExcludedRole(
+                fromDate, toDate, userScopeId, teamLeadScopeId,
+                excludeSuperAdmin ? RoleName.SUPER_ADMIN : null, participantScopeId
+        );
+    }
 
     @Query("""
             SELECT m FROM Meeting m
             JOIN FETCH m.organizer o
+            JOIN o.role r
             LEFT JOIN FETCH o.team tm
             LEFT JOIN FETCH o.manager mgr
             LEFT JOIN FETCH m.contact c
@@ -114,17 +161,36 @@ public interface MeetingRepository extends JpaRepository<Meeting, Long> {
                    OR mgr.id = :teamLeadScopeId
                    OR tm.teamLead.id = :teamLeadScopeId
                    OR EXISTS (SELECT 1 FROM MeetingParticipant mp WHERE mp.meeting = m AND mp.user.id = :teamLeadScopeId))
+              AND (:excludedRole IS NULL
+                   OR r.name <> :excludedRole
+                   OR EXISTS (SELECT 1 FROM MeetingParticipant mp WHERE mp.meeting = m AND mp.user.id = :participantScopeId))
             ORDER BY m.startTime ASC
             """)
-    List<Meeting> findForCalendarRange(
+    List<Meeting> findForCalendarRangeWithExcludedRole(
             @Param("fromDate") Instant fromDate,
             @Param("toDate") Instant toDate,
             @Param("userScopeId") Long userScopeId,
-            @Param("teamLeadScopeId") Long teamLeadScopeId
+            @Param("teamLeadScopeId") Long teamLeadScopeId,
+            @Param("excludedRole") RoleName excludedRole,
+            @Param("participantScopeId") Long participantScopeId
     );
 
     @Query("""
-            SELECT m FROM Meeting m
+            SELECT DISTINCT m FROM Meeting m
+            LEFT JOIN FETCH m.participants p
+            LEFT JOIN FETCH p.user
+            LEFT JOIN FETCH p.contact
+            WHERE m.id IN :ids
+            """)
+    List<Meeting> findAllByIdInWithParticipants(@Param("ids") List<Long> ids);
+
+    @Query("""
+            SELECT DISTINCT m FROM Meeting m
+            JOIN FETCH m.organizer
+            LEFT JOIN FETCH m.contact
+            LEFT JOIN FETCH m.participants p
+            LEFT JOIN FETCH p.user
+            LEFT JOIN FETCH p.contact
             WHERE m.organizer.id = :organizerId
               AND m.status IN ('SCHEDULED', 'RESCHEDULED')
               AND (:excludeMeetingId IS NULL OR m.id <> :excludeMeetingId)
@@ -139,6 +205,20 @@ public interface MeetingRepository extends JpaRepository<Meeting, Long> {
             @Param("excludeMeetingId") Long excludeMeetingId
     );
 
+    default Object[] getSummaryCounts(
+            Instant todayStart,
+            Instant todayEnd,
+            Long userScopeId,
+            Long teamLeadScopeId,
+            boolean excludeSuperAdmin,
+            Long participantScopeId
+    ) {
+        return getSummaryCountsWithExcludedRole(
+                todayStart, todayEnd, userScopeId, teamLeadScopeId,
+                excludeSuperAdmin ? RoleName.SUPER_ADMIN : null, participantScopeId
+        );
+    }
+
     @Query("""
             SELECT
                 COUNT(m),
@@ -148,6 +228,7 @@ public interface MeetingRepository extends JpaRepository<Meeting, Long> {
                 SUM(CASE WHEN m.status = 'CANCELLED' THEN 1 ELSE 0 END)
             FROM Meeting m
             JOIN m.organizer o
+            JOIN o.role r
             LEFT JOIN o.team tm
             LEFT JOIN o.manager mgr
             WHERE (:userScopeId IS NULL
@@ -158,11 +239,99 @@ public interface MeetingRepository extends JpaRepository<Meeting, Long> {
                    OR mgr.id = :teamLeadScopeId
                    OR tm.teamLead.id = :teamLeadScopeId
                    OR EXISTS (SELECT 1 FROM MeetingParticipant mp WHERE mp.meeting = m AND mp.user.id = :teamLeadScopeId))
+              AND (:excludedRole IS NULL
+                   OR r.name <> :excludedRole
+                   OR EXISTS (SELECT 1 FROM MeetingParticipant mp WHERE mp.meeting = m AND mp.user.id = :participantScopeId))
             """)
-    Object[] getSummaryCounts(
+    Object[] getSummaryCountsWithExcludedRole(
             @Param("todayStart") Instant todayStart,
             @Param("todayEnd") Instant todayEnd,
             @Param("userScopeId") Long userScopeId,
-            @Param("teamLeadScopeId") Long teamLeadScopeId
+            @Param("teamLeadScopeId") Long teamLeadScopeId,
+            @Param("excludedRole") RoleName excludedRole,
+            @Param("participantScopeId") Long participantScopeId
+    );
+
+    default long countScheduledUpcomingMeetings(
+            Instant now,
+            Long userScopeId,
+            Long teamLeadScopeId,
+            boolean excludeSuperAdmin,
+            Long participantScopeId
+    ) {
+        return countScheduledUpcomingMeetingsWithExcludedRole(
+                now, userScopeId, teamLeadScopeId,
+                excludeSuperAdmin ? RoleName.SUPER_ADMIN : null, participantScopeId
+        );
+    }
+
+    @Query("""
+            SELECT COUNT(m) FROM Meeting m
+            JOIN m.organizer o
+            JOIN o.role r
+            LEFT JOIN o.team tm
+            LEFT JOIN o.manager mgr
+            WHERE m.status = 'SCHEDULED'
+              AND m.endTime >= :now
+              AND (:userScopeId IS NULL
+                   OR o.id = :userScopeId
+                   OR EXISTS (SELECT 1 FROM MeetingParticipant mp WHERE mp.meeting = m AND mp.user.id = :userScopeId))
+              AND (:teamLeadScopeId IS NULL
+                   OR o.id = :teamLeadScopeId
+                   OR mgr.id = :teamLeadScopeId
+                   OR tm.teamLead.id = :teamLeadScopeId
+                   OR EXISTS (SELECT 1 FROM MeetingParticipant mp WHERE mp.meeting = m AND mp.user.id = :teamLeadScopeId))
+              AND (:excludedRole IS NULL
+                   OR r.name <> :excludedRole
+                   OR EXISTS (SELECT 1 FROM MeetingParticipant mp WHERE mp.meeting = m AND mp.user.id = :participantScopeId))
+            """)
+    long countScheduledUpcomingMeetingsWithExcludedRole(
+            @Param("now") Instant now,
+            @Param("userScopeId") Long userScopeId,
+            @Param("teamLeadScopeId") Long teamLeadScopeId,
+            @Param("excludedRole") RoleName excludedRole,
+            @Param("participantScopeId") Long participantScopeId
+    );
+
+    default Object[] getChatMeetingCounts(
+            Instant now,
+            Long userScopeId,
+            Long teamLeadScopeId,
+            boolean excludeSuperAdmin,
+            Long participantScopeId
+    ) {
+        return getChatMeetingCountsWithExcludedRole(
+                now, userScopeId, teamLeadScopeId,
+                excludeSuperAdmin ? RoleName.SUPER_ADMIN : null, participantScopeId
+        );
+    }
+
+    @Query("""
+            SELECT
+                SUM(CASE WHEN m.status = 'SCHEDULED' AND m.endTime >= :now THEN 1 ELSE 0 END),
+                SUM(CASE WHEN m.status = 'COMPLETED' THEN 1 ELSE 0 END)
+            FROM Meeting m
+            JOIN m.organizer o
+            JOIN o.role r
+            LEFT JOIN o.team tm
+            LEFT JOIN o.manager mgr
+            WHERE (:userScopeId IS NULL
+                   OR o.id = :userScopeId
+                   OR EXISTS (SELECT 1 FROM MeetingParticipant mp WHERE mp.meeting = m AND mp.user.id = :userScopeId))
+              AND (:teamLeadScopeId IS NULL
+                   OR o.id = :teamLeadScopeId
+                   OR mgr.id = :teamLeadScopeId
+                   OR tm.teamLead.id = :teamLeadScopeId
+                   OR EXISTS (SELECT 1 FROM MeetingParticipant mp WHERE mp.meeting = m AND mp.user.id = :teamLeadScopeId))
+              AND (:excludedRole IS NULL
+                   OR r.name <> :excludedRole
+                   OR EXISTS (SELECT 1 FROM MeetingParticipant mp WHERE mp.meeting = m AND mp.user.id = :participantScopeId))
+            """)
+    Object[] getChatMeetingCountsWithExcludedRole(
+            @Param("now") Instant now,
+            @Param("userScopeId") Long userScopeId,
+            @Param("teamLeadScopeId") Long teamLeadScopeId,
+            @Param("excludedRole") RoleName excludedRole,
+            @Param("participantScopeId") Long participantScopeId
     );
 }

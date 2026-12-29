@@ -1,6 +1,7 @@
 import { Component, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { ContactService } from '../../../core/services/contact.service';
 import { UserService } from '../../../core/services/user.service';
 import { UserContextService } from '../../../core/services/user-context.service';
@@ -297,6 +298,7 @@ import { User } from '../../../core/models/user.model';
 export class ContactListComponent implements OnInit {
   private contactService = inject(ContactService);
   private userService = inject(UserService);
+  private route = inject(ActivatedRoute);
   userContext = inject(UserContextService);
 
   contacts: ContactResponse[] = [];
@@ -334,7 +336,14 @@ export class ContactListComponent implements OnInit {
   };
 
   ngOnInit() {
-    this.loadContacts();
+    this.route.queryParamMap.subscribe(params => {
+      const q = params.get('search');
+      if (q !== null) {
+        this.searchQuery = q;
+        this.currentPage = 0;
+      }
+      this.loadContacts();
+    });
     if (!this.userContext.isEmployee()) {
       this.userService.getUsers(0, 100, undefined, undefined, undefined, true).subscribe({
         next: (res) => (this.assignableOwners = res?.data?.content || [])

@@ -18,6 +18,7 @@ import com.crm.backend.modules.module01_auth_user_management.repository.TeamRepo
 import com.crm.backend.modules.module01_auth_user_management.repository.UserRepository;
 import com.crm.backend.security.authorization.HierarchyAccessService;
 import com.crm.backend.security.principal.CustomUserDetails;
+import com.crm.backend.security.principal.CustomUserDetailsService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -109,9 +110,10 @@ public class UserService {
         }
 
         String normalizedSearch = (search == null || search.isBlank()) ? null : search.trim();
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
 
         Page<UserResponse> page = userRepository
-                .searchUsers(normalizedSearch, effectiveRole, activeOnly, teamId, effectiveManagerId, pageable)
+                .searchUsers(normalizedSearch, effectiveRole, excludeSuperAdmin, activeOnly, teamId, effectiveManagerId, pageable)
                 .map(userMapper::toResponse);
 
         return PagedResponse.from(page);
@@ -155,6 +157,7 @@ public class UserService {
         }
 
         User saved = userRepository.save(target);
+        CustomUserDetailsService.invalidate(saved.getEmail());
 
         auditLogService.log(
                 actorUser,
@@ -194,6 +197,7 @@ public class UserService {
         }
 
         User saved = userRepository.save(target);
+        CustomUserDetailsService.invalidate(saved.getEmail());
 
         auditLogService.log(
                 actorUser,
@@ -217,6 +221,7 @@ public class UserService {
         user.setPhone(trimOrNull(request.getPhone()));
 
         User saved = userRepository.save(user);
+        CustomUserDetailsService.invalidate(saved.getEmail());
         auditLogService.log(user, "PROFILE_UPDATED", "User", saved.getId(), null, ipAddress);
 
         return userMapper.toResponse(saved);
@@ -242,6 +247,7 @@ public class UserService {
         user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
         user.incrementTokenVersion();
         userRepository.save(user);
+        CustomUserDetailsService.invalidate(user.getEmail());
 
         auditLogService.log(user, "PASSWORD_CHANGED", "User", user.getId(), null, ipAddress);
     }

@@ -138,9 +138,9 @@ class AiAssistantServiceTest {
         lead.setAssignedTo(admin);
 
         when(leadRepository.findByIdWithDetails(10L)).thenReturn(Optional.of(lead));
-        when(activityRepository.searchActivities(any(), any(), any(), any(), eq(10L), any(), any(), any(), any(), any(), any(), any()))
+        when(activityRepository.searchActivities(any(), any(), any(), any(), eq(10L), any(), any(), any(), any(), any(), any(), eq(true), any()))
                 .thenReturn(Page.empty());
-        when(taskRepository.searchTasks(any(), any(), any(), any(), eq(10L), any(), any(), any(), any(), any()))
+        when(taskRepository.searchTasks(any(), any(), any(), any(), eq(10L), any(), any(), any(), any(), eq(true), any()))
                 .thenReturn(Page.empty());
         when(aiProvider.generateText(any(), any())).thenReturn(Optional.empty());
         when(aiProvider.isLiveModelConfigured()).thenReturn(false);
@@ -176,20 +176,20 @@ class AiAssistantServiceTest {
                         .byStage(List.of())
                         .build()
         );
-        when(taskRepository.searchTasks(any(), any(), any(), any(), any(), any(), any(), eq(42L), any(), any()))
-                .thenReturn(Page.empty());
-        when(ticketRepository.searchTickets(any(), any(), any(), any(), any(), any(), eq(42L), any(), any()))
-                .thenReturn(Page.empty());
-        when(meetingRepository.searchMeetings(any(), any(), any(), any(), any(), any(), any(), any(), eq(42L), any(), any()))
-                .thenReturn(Page.empty());
-        when(contactRepository.searchContacts(any(), any(), any(), eq(42L), any(), any()))
-                .thenReturn(Page.empty());
-        when(companyRepository.searchCompanies(any(), any(), any(), any(), eq(42L), any()))
-                .thenReturn(Page.empty());
-        when(campaignRepository.searchCampaigns(any(), any(), any(), eq(42L), any(), any()))
-                .thenReturn(Page.empty());
-        when(productRepository.searchProducts(any(), any(), any(), any()))
-                .thenReturn(Page.empty());
+        when(taskRepository.getChatTaskCounts(any(), eq(42L), any(), eq(true)))
+                .thenReturn(new Object[]{0L, 0L, 0L});
+        when(ticketRepository.getSummaryCounts(any(), eq(42L), any(), eq(true)))
+                .thenReturn(new Object[]{0L, 0L, 0L, 0L, 0L, 0L, 0L});
+        when(meetingRepository.getChatMeetingCounts(any(), eq(42L), any(), eq(true), eq(42L)))
+                .thenReturn(new Object[]{0L, 0L});
+        when(contactRepository.countActiveContacts(eq(42L), any(), eq(true)))
+                .thenReturn(0L);
+        when(companyRepository.countActiveCompanies(eq(42L), eq(true)))
+                .thenReturn(0L);
+        when(campaignRepository.getSummaryCounts(eq(42L), any()))
+                .thenReturn(new Object[]{0L, 0L, 0L, 0L});
+        when(productRepository.countByIsActiveTrue())
+                .thenReturn(0L);
         when(aiProvider.generateText(any(), any())).thenReturn(Optional.empty());
         when(aiProvider.getProviderModeLabel()).thenReturn("CRM_SMART_ENGINE");
 

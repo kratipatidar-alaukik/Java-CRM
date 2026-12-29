@@ -61,54 +61,36 @@ public class ChatbotService {
         String scopeLabel = permissionGuard.describeScope(actor);
         boolean isAdmin = actor.getRoleName() == RoleName.SUPER_ADMIN || actor.getRoleName() == RoleName.ADMIN;
         boolean isManager = actor.getRoleName() != RoleName.EMPLOYEE;
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
 
         LeadReportResponse leads = reportService.getLeadReport(null, null, employeeScope, actor);
         SalesReportResponse sales = reportService.getSalesReport(null, null, employeeScope, actor);
         BillingReportResponse billing = isAdmin ? reportService.getBillingReport(null, null) : null;
         List<EmployeeReportResponse> teamPerf = isManager ? reportService.getEmployeeReport(null, null) : List.of();
 
-        long overdueTasks = taskRepository.searchTasks(
-                null, null, null, null, null, null, Instant.now(), employeeScope, teamLeadScope, PageRequest.of(0, 1)
-        ).getTotalElements();
-        long pendingTasks = taskRepository.searchTasks(
-                null, TaskStatus.PENDING, null, null, null, null, null, employeeScope, teamLeadScope, PageRequest.of(0, 1)
-        ).getTotalElements();
-        long completedTasks = taskRepository.searchTasks(
-                null, TaskStatus.COMPLETED, null, null, null, null, null, employeeScope, teamLeadScope, PageRequest.of(0, 1)
-        ).getTotalElements();
+        Instant now = Instant.now();
+        Object[] taskCounts = unwrapRow(taskRepository.getChatTaskCounts(now, employeeScope, teamLeadScope, excludeSuperAdmin));
+        long overdueTasks = toLong(taskCounts, 0);
+        long pendingTasks = toLong(taskCounts, 1);
+        long completedTasks = toLong(taskCounts, 2);
 
-        long slaBreachedTickets = ticketRepository.searchTickets(
-                null, null, null, null, null, Instant.now(), employeeScope, teamLeadScope, PageRequest.of(0, 1)
-        ).getTotalElements();
-        long openTickets = ticketRepository.searchTickets(
-                null, TicketStatus.OPEN, null, null, null, null, employeeScope, teamLeadScope, PageRequest.of(0, 1)
-        ).getTotalElements();
-        long resolvedTickets = ticketRepository.searchTickets(
-                null, TicketStatus.RESOLVED, null, null, null, null, employeeScope, teamLeadScope, PageRequest.of(0, 1)
-        ).getTotalElements();
+        Object[] ticketCounts = unwrapRow(ticketRepository.getSummaryCounts(now, employeeScope, teamLeadScope, excludeSuperAdmin));
+        long slaBreachedTickets = toLong(ticketCounts, 4);
+        long openTickets = toLong(ticketCounts, 5);
+        long resolvedTickets = toLong(ticketCounts, 6);
 
-        long scheduledMeetings = meetingRepository.searchMeetings(
-                null, MeetingStatus.SCHEDULED, null, null, null, null, Instant.now(), null, employeeScope, teamLeadScope, PageRequest.of(0, 1)
-        ).getTotalElements();
-        long completedMeetings = meetingRepository.searchMeetings(
-                null, MeetingStatus.COMPLETED, null, null, null, null, null, null, employeeScope, teamLeadScope, PageRequest.of(0, 1)
-        ).getTotalElements();
+        Object[] meetingCounts = unwrapRow(meetingRepository.getChatMeetingCounts(
+                now, employeeScope, teamLeadScope, excludeSuperAdmin, actor.getId()
+        ));
+        long scheduledMeetings = toLong(meetingCounts, 0);
+        long completedMeetings = toLong(meetingCounts, 1);
 
-        long activeContacts = contactRepository.searchContacts(
-                null, null, false, employeeScope, teamLeadScope, PageRequest.of(0, 1)
-        ).getTotalElements();
-        long activeCompanies = companyRepository.searchCompanies(
-                null, null, null, true, employeeScope, PageRequest.of(0, 1)
-        ).getTotalElements();
-        long totalCampaigns = campaignRepository.searchCampaigns(
-                null, null, null, employeeScope, teamLeadScope, PageRequest.of(0, 1)
-        ).getTotalElements();
-        long activeCampaigns = campaignRepository.searchCampaigns(
-                null, CampaignStatus.ACTIVE, null, employeeScope, teamLeadScope, PageRequest.of(0, 1)
-        ).getTotalElements();
-        long activeProducts = productRepository.searchProducts(
-                null, null, true, PageRequest.of(0, 1)
-        ).getTotalElements();
+        long activeContacts = contactRepository.countActiveContacts(employeeScope, teamLeadScope, excludeSuperAdmin);
+        long activeCompanies = companyRepository.countActiveCompanies(employeeScope, excludeSuperAdmin);
+        Object[] campaignCounts = unwrapRow(campaignRepository.getSummaryCounts(employeeScope, teamLeadScope));
+        long totalCampaigns = toLong(campaignCounts, 0);
+        long activeCampaigns = toLong(campaignCounts, 1);
+        long activeProducts = productRepository.countByIsActiveTrue();
 
         CrmMetricsSnapshot snapshot = new CrmMetricsSnapshot(
                 leads, sales, billing, teamPerf,
@@ -412,6 +394,17 @@ public class ChatbotService {
                 .filter(i -> stageName.equalsIgnoreCase(i.getLabel()))
                 .mapToLong(ReportBreakdownItem::getCount)
                 .sum();
+    }
+
+    private Object[] unwrapRow(Object[] raw) {
+        if (raw != null && raw.length == 1 && raw[0] instanceof Object[] nested) {
+            return nested;
+        }
+        return raw;
+    }
+
+    private long toLong(Object[] row, int idx) {
+        return row != null && row.length > idx && row[idx] instanceof Number num ? num.longValue() : 0L;
     }
 
     private record CrmMetricsSnapshot(

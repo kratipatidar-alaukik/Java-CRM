@@ -7,8 +7,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
- * Primary gateway router: selects CallMeBot, Twilio, or Meta Cloud API when enabled in LIVE mode,
+ * Primary gateway router: selects CallMeBot, Twilio, Meta Cloud API, or SMTP Email when enabled in LIVE mode,
  * falling back cleanly to {@link MockCommunicationGateway}.
  */
 @Primary
@@ -20,20 +23,27 @@ public class RoutingCommunicationGateway implements CommunicationGateway {
     private final CallMeBotWhatsAppGateway callMeBotWhatsAppGateway;
     private final TwilioWhatsAppGateway twilioWhatsAppGateway;
     private final WhatsAppCloudGateway whatsAppCloudGateway;
+    private final SmtpEmailGateway smtpEmailGateway;
     private final MockCommunicationGateway mockCommunicationGateway;
 
     @Override
     public String modeName() {
+        List<String> activeModes = new ArrayList<>();
         if (properties.isCallMeBotLiveReady()) {
-            return callMeBotWhatsAppGateway.modeName();
+            activeModes.add(callMeBotWhatsAppGateway.modeName());
+        } else if (properties.isTwilioWhatsAppLiveReady()) {
+            activeModes.add(twilioWhatsAppGateway.modeName());
+        } else if (properties.isWhatsAppLiveReady()) {
+            activeModes.add(whatsAppCloudGateway.modeName());
         }
-        if (properties.isTwilioWhatsAppLiveReady()) {
-            return twilioWhatsAppGateway.modeName();
+
+        if (smtpEmailGateway.isReady()) {
+            activeModes.add(smtpEmailGateway.modeName());
         }
-        if (properties.isWhatsAppLiveReady()) {
-            return whatsAppCloudGateway.modeName();
-        }
-        return mockCommunicationGateway.modeName();
+
+        return activeModes.isEmpty()
+                ? mockCommunicationGateway.modeName()
+                : String.join(" + ", activeModes);
     }
 
     @Override
@@ -58,6 +68,30 @@ public class RoutingCommunicationGateway implements CommunicationGateway {
                 return whatsAppCloudGateway.send(message, templateName, templateLanguage);
             }
         }
+        if (message.getChannel() == CommunicationChannel.EMAIL && smtpEmailGateway.isReady()) {
+            return smtpEmailGateway.send(message, templateName, templateLanguage);
+        }
         return mockCommunicationGateway.send(message);
+    }
+
+    @Override
+    public GatewayDispatchResult sendWithAttachment(
+            CommunicationMessage message,
+            String attachmentName,
+            byte[] attachmentBytes,
+            String attachmentMimeType
+    ) {
+        if (message.getChannel() == CommunicationChannel.EMAIL && smtpEmailGateway.isReady()) {
+            return smtpEmailGateway.sendWithAttachment(message, attachmentName, attachmentBytes, attachmentMimeType);
+        }
+        return mockCommunicationGateway.sendWithAttachment(message, attachmentName, attachmentBytes, attachmentMimeType);
+    }
+
+    @Override
+    public String resolveSenderAddress(CommunicationChannel channel, String fallbackAddress) {
+        if (channel == CommunicationChannel.EMAIL && smtpEmailGateway.isReady()) {
+            return smtpEmailGateway.resolveSenderAddress(channel, fallbackAddress);
+        }
+        return fallbackAddress;
     }
 }

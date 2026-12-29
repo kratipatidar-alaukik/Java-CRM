@@ -14,7 +14,9 @@ import org.springframework.stereotype.Component;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Component
 public class ReportQueryService {
@@ -143,6 +145,41 @@ public class ReportQueryService {
                 .getSingleResult();
     }
 
+    public Object[] getBillingQuotationCounts(Instant start, Instant end) {
+        return entityManager.createQuery("""
+                SELECT COUNT(q),
+                       SUM(CASE WHEN q.status = :accepted THEN 1 ELSE 0 END)
+                FROM Quotation q
+                WHERE (:start IS NULL OR q.createdAt >= :start)
+                  AND (:end IS NULL OR q.createdAt < :end)
+                """, Object[].class)
+                .setParameter("accepted", QuotationStatus.ACCEPTED)
+                .setParameter("start", start)
+                .setParameter("end", end)
+                .getSingleResult();
+    }
+
+    public Object[] getBillingInvoiceSummary(Instant start, Instant end) {
+        return entityManager.createQuery("""
+                SELECT COUNT(i),
+                       SUM(CASE WHEN i.status = :paid THEN 1 ELSE 0 END),
+                       SUM(CASE WHEN i.status = :overdue THEN 1 ELSE 0 END),
+                       COALESCE(SUM(CASE WHEN i.status <> :cancelled THEN i.totalAmount ELSE :zero END), :zero),
+                       COALESCE(SUM(CASE WHEN i.status <> :cancelled THEN i.amountPaid ELSE :zero END), :zero),
+                       COALESCE(SUM(CASE WHEN i.status <> :cancelled THEN i.amountDue ELSE :zero END), :zero)
+                FROM Invoice i
+                WHERE (:start IS NULL OR i.createdAt >= :start)
+                  AND (:end IS NULL OR i.createdAt < :end)
+                """, Object[].class)
+                .setParameter("paid", InvoiceStatus.PAID)
+                .setParameter("overdue", InvoiceStatus.OVERDUE)
+                .setParameter("cancelled", InvoiceStatus.CANCELLED)
+                .setParameter("zero", BigDecimal.ZERO)
+                .setParameter("start", start)
+                .setParameter("end", end)
+                .getSingleResult();
+    }
+
     public List<EmployeeReportResponse> getEmployeePerformance(Instant start, Instant end) {
         List<Object[]> users = entityManager.createQuery("""
                 SELECT u.id, CONCAT(u.firstName, ' ', u.lastName), u.email, u.role.name
@@ -154,92 +191,99 @@ public class ReportQueryService {
                 .setParameter("superAdmin", RoleName.SUPER_ADMIN)
                 .getResultList();
 
-        List<EmployeeReportResponse> result = new ArrayList<>();
+        if (users.isEmpty()) {
+            return List.of();
+        }
+
+        // Batch-aggregate across active users in 3 GROUP BY queries instead of 6*N per-user queries
+        Map<Long, long[]> leadCountsByUser = new HashMap<>();
+        for (Object[] row : entityManager.createQuery("""
+                SELECT l.assignedTo.id,
+                       COUNT(l),
+                       SUM(CASE WHEN l.status = :converted THEN 1 ELSE 0 END)
+                FROM Lead l
+                WHERE l.isArchived = false
+                  AND l.assignedTo IS NOT NULL
+                  AND (:start IS NULL OR l.createdAt >= :start)
+                  AND (:end IS NULL OR l.createdAt < :end)
+                GROUP BY l.assignedTo.id
+                """, Object[].class)
+                .setParameter("converted", LeadStatus.CONVERTED)
+                .setParameter("start", start)
+                .setParameter("end", end)
+                .getResultList()) {
+            leadCountsByUser.put((Long) row[0], new long[]{toLong(row[1]), toLong(row[2])});
+        }
+
+        Map<Long, long[]> dealCountsByUser = new HashMap<>();
+        Map<Long, BigDecimal> wonRevenueByUser = new HashMap<>();
+        for (Object[] row : entityManager.createQuery("""
+                SELECT d.assignedTo.id,
+                       COUNT(d),
+                       SUM(CASE WHEN d.stage = :won THEN 1 ELSE 0 END),
+                       COALESCE(SUM(CASE WHEN d.stage = :won THEN d.amount ELSE :zero END), :zero)
+                FROM Deal d
+                WHERE d.isArchived = false
+                  AND d.assignedTo IS NOT NULL
+                  AND (:start IS NULL OR d.createdAt >= :start)
+                  AND (:end IS NULL OR d.createdAt < :end)
+                GROUP BY d.assignedTo.id
+                """, Object[].class)
+                .setParameter("won", DealStage.WON)
+                .setParameter("zero", BigDecimal.ZERO)
+                .setParameter("start", start)
+                .setParameter("end", end)
+                .getResultList()) {
+            Long uid = (Long) row[0];
+            dealCountsByUser.put(uid, new long[]{toLong(row[1]), toLong(row[2])});
+            wonRevenueByUser.put(uid, toBigDecimal(row[3]));
+        }
+
+        Map<Long, Long> invoicesByUser = new HashMap<>();
+        for (Object[] row : entityManager.createQuery("""
+                SELECT i.createdBy.id, COUNT(i)
+                FROM Invoice i
+                WHERE i.createdBy IS NOT NULL
+                  AND (:start IS NULL OR i.createdAt >= :start)
+                  AND (:end IS NULL OR i.createdAt < :end)
+                GROUP BY i.createdBy.id
+                """, Object[].class)
+                .setParameter("start", start)
+                .setParameter("end", end)
+                .getResultList()) {
+            invoicesByUser.put((Long) row[0], toLong(row[1]));
+        }
+
+        List<EmployeeReportResponse> result = new ArrayList<>(users.size());
         for (Object[] u : users) {
             Long uid = (Long) u[0];
-
-            long leadsAssigned = entityManager.createQuery("""
-                    SELECT COUNT(l) FROM Lead l
-                    WHERE l.isArchived = false AND l.assignedTo.id = :uid
-                      AND (:start IS NULL OR l.createdAt >= :start)
-                      AND (:end IS NULL OR l.createdAt < :end)
-                    """, Long.class)
-                    .setParameter("uid", uid)
-                    .setParameter("start", start)
-                    .setParameter("end", end)
-                    .getSingleResult();
-
-            long leadsConverted = entityManager.createQuery("""
-                    SELECT COUNT(l) FROM Lead l
-                    WHERE l.isArchived = false AND l.assignedTo.id = :uid AND l.status = :converted
-                      AND (:start IS NULL OR l.createdAt >= :start)
-                      AND (:end IS NULL OR l.createdAt < :end)
-                    """, Long.class)
-                    .setParameter("uid", uid)
-                    .setParameter("converted", LeadStatus.CONVERTED)
-                    .setParameter("start", start)
-                    .setParameter("end", end)
-                    .getSingleResult();
-
-            long dealsAssigned = entityManager.createQuery("""
-                    SELECT COUNT(d) FROM Deal d
-                    WHERE d.isArchived = false AND d.assignedTo.id = :uid
-                      AND (:start IS NULL OR d.createdAt >= :start)
-                      AND (:end IS NULL OR d.createdAt < :end)
-                    """, Long.class)
-                    .setParameter("uid", uid)
-                    .setParameter("start", start)
-                    .setParameter("end", end)
-                    .getSingleResult();
-
-            long dealsWon = entityManager.createQuery("""
-                    SELECT COUNT(d) FROM Deal d
-                    WHERE d.isArchived = false AND d.assignedTo.id = :uid AND d.stage = :won
-                      AND (:start IS NULL OR d.createdAt >= :start)
-                      AND (:end IS NULL OR d.createdAt < :end)
-                    """, Long.class)
-                    .setParameter("uid", uid)
-                    .setParameter("won", DealStage.WON)
-                    .setParameter("start", start)
-                    .setParameter("end", end)
-                    .getSingleResult();
-
-            BigDecimal wonRevenue = entityManager.createQuery("""
-                    SELECT COALESCE(SUM(d.amount), 0) FROM Deal d
-                    WHERE d.isArchived = false AND d.assignedTo.id = :uid AND d.stage = :won
-                      AND (:start IS NULL OR d.createdAt >= :start)
-                      AND (:end IS NULL OR d.createdAt < :end)
-                    """, BigDecimal.class)
-                    .setParameter("uid", uid)
-                    .setParameter("won", DealStage.WON)
-                    .setParameter("start", start)
-                    .setParameter("end", end)
-                    .getSingleResult();
-
-            long invoicesCreated = entityManager.createQuery("""
-                    SELECT COUNT(i) FROM Invoice i
-                    WHERE i.createdBy.id = :uid
-                      AND (:start IS NULL OR i.createdAt >= :start)
-                      AND (:end IS NULL OR i.createdAt < :end)
-                    """, Long.class)
-                    .setParameter("uid", uid)
-                    .setParameter("start", start)
-                    .setParameter("end", end)
-                    .getSingleResult();
+            long[] leads = leadCountsByUser.getOrDefault(uid, new long[]{0L, 0L});
+            long[] deals = dealCountsByUser.getOrDefault(uid, new long[]{0L, 0L});
 
             result.add(EmployeeReportResponse.builder()
                     .userId(uid)
                     .fullName((String) u[1])
                     .email((String) u[2])
                     .role((RoleName) u[3])
-                    .leadsAssigned(leadsAssigned)
-                    .leadsConverted(leadsConverted)
-                    .dealsAssigned(dealsAssigned)
-                    .dealsWon(dealsWon)
-                    .wonRevenue(wonRevenue)
-                    .invoicesCreated(invoicesCreated)
+                    .leadsAssigned(leads[0])
+                    .leadsConverted(leads[1])
+                    .dealsAssigned(deals[0])
+                    .dealsWon(deals[1])
+                    .wonRevenue(wonRevenueByUser.getOrDefault(uid, BigDecimal.ZERO))
+                    .invoicesCreated(invoicesByUser.getOrDefault(uid, 0L))
                     .build());
         }
         return result;
+    }
+
+    private long toLong(Object value) {
+        return value instanceof Number number ? number.longValue() : 0L;
+    }
+
+    private BigDecimal toBigDecimal(Object value) {
+        if (value instanceof BigDecimal bd) {
+            return bd;
+        }
+        return value == null ? BigDecimal.ZERO : new BigDecimal(value.toString());
     }
 }

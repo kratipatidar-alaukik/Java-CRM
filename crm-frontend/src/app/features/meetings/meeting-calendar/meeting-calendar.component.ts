@@ -1,12 +1,14 @@
-import { Component, OnInit, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { finalize } from 'rxjs';
+import { ActivatedRoute } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subject, Subscription, debounceTime, distinctUntilChanged, finalize } from 'rxjs';
 import { MeetingService } from '../../../core/services/meeting.service';
 import { ContactService } from '../../../core/services/contact.service';
 import { UserService } from '../../../core/services/user.service';
 import { UserContextService } from '../../../core/services/user-context.service';
-import { ContactResponse } from '../../../core/models/contact.model';
+import { ContactSummaryResponse } from '../../../core/models/contact.model';
 import { User } from '../../../core/models/user.model';
 import {
   CalendarEventResponse,
@@ -199,7 +201,7 @@ interface CalendarDayCell {
               <div class="flex items-center justify-between pb-3 border-b border-slate-200">
                 <div>
                   <p class="text-[11px] text-slate-500 uppercase tracking-wider font-semibold">Day Agenda</p>
-                  <h3 class="text-base font-bold text-slate-950 mt-0.5">{{ selectedDayIso() }}</h3>
+                  <h3 class="text-base font-bold text-slate-950 mt-0.5">{{ selectedDayLabel() }}</h3>
                 </div>
                 <button
                   (click)="openCreateModalForDate(selectedDayIso())"
@@ -227,14 +229,21 @@ interface CalendarDayCell {
                       </div>
                       <p class="text-xs font-semibold text-slate-950">{{ ev.title }}</p>
                       @if (ev.subtitle) {
-                        <p class="text-[11px] text-slate-600 line-clamp-2">{{ formatLabel(ev.subtitle) }}</p>
+                        <p class="text-[11px] text-slate-600 line-clamp-2">{{ ev.eventType === 'FOLLOW_UP' ? ev.subtitle : formatLabel(ev.subtitle) }}</p>
                       }
                       <div class="flex items-center justify-between text-[11px] text-slate-500 pt-1">
                         <span>Owner: {{ ev.ownerName || '—' }}</span>
                         <span>{{ formatLabel(ev.status) }}</span>
                       </div>
                       @if (ev.eventType === 'MEETING') {
-                        <div class="pt-1 flex justify-end">
+                        <div class="pt-1 flex items-center justify-between gap-2">
+                          @if (safeExternalUrl(ev.locationOrLink); as joinHref) {
+                            <a [href]="joinHref" target="_blank" rel="noopener" class="text-[11px] text-blue-700 hover:underline font-semibold">Join Link</a>
+                          } @else if (ev.locationOrLink) {
+                            <span class="text-[11px] text-slate-500 truncate">{{ ev.locationOrLink }}</span>
+                          } @else {
+                            <span></span>
+                          }
                           <button (click)="editMeetingById(ev.sourceId)" class="text-xs text-blue-700 hover:text-blue-900 font-semibold">
                             Edit / View →
                           </button>
@@ -246,6 +255,47 @@ interface CalendarDayCell {
               }
             </div>
           </div>
+        </div>
+
+        <!-- MEETINGS LIST PREVIEW BELOW CALENDAR -->
+        <div class="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
+            <div>
+              <h3 class="text-base font-semibold text-slate-950">Meetings List</h3>
+              <p class="text-xs text-slate-500">All scheduled and completed CRM meetings ({{ totalElements() }}).</p>
+            </div>
+            <button (click)="switchView('LIST')" class="px-3.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-semibold transition">
+              Open Full Meetings List →
+            </button>
+          </div>
+
+          @if (loadingList()) {
+            <p class="text-xs text-slate-500 py-6 text-center">Loading meetings...</p>
+          } @else if (meetings().length === 0) {
+            <p class="text-xs text-slate-500 py-6 text-center">No meetings scheduled yet. Click "Schedule Meeting" to add one.</p>
+          } @else {
+            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              @for (m of meetings().slice(0, 6); track m.id) {
+                <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-white hover:border-blue-300 transition flex flex-col justify-between gap-2">
+                  <div class="space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="px-2 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-semibold text-slate-700">{{ formatLabel(m.meetingType) }}</span>
+                      <span [ngClass]="getStatusBadgeClass(m.status)" class="px-2 py-0.5 rounded-full text-[10px] font-semibold">{{ formatLabel(m.status) }}</span>
+                    </div>
+                    <p class="text-sm font-semibold text-slate-950 truncate">{{ m.title }}</p>
+                    <p class="text-[11px] text-slate-600">{{ m.startTime | date:'MMM d, y, h:mm a' }} – {{ m.endTime | date:'shortTime' }}</p>
+                    <p class="text-[11px] text-slate-500 truncate">Organizer: {{ m.organizerName }}@if (m.contactName) { · {{ m.contactName }} }</p>
+                  </div>
+                  <div class="flex items-center justify-end gap-2 pt-1 border-t border-slate-200/70">
+                    @if (safeExternalUrl(m.meetingLink); as joinHref) {
+                      <a [href]="joinHref" target="_blank" rel="noopener" class="text-[11px] text-blue-700 hover:underline font-semibold mr-auto">Join Link</a>
+                    }
+                    <button (click)="openEditModal(m)" class="text-[11px] text-blue-700 hover:text-blue-900 font-semibold">Edit / View</button>
+                  </div>
+                </div>
+              }
+            </div>
+          }
         </div>
       }
 
@@ -259,7 +309,7 @@ interface CalendarDayCell {
               <input
                 type="text"
                 [ngModel]="searchQuery()"
-                (ngModelChange)="searchQuery.set($event)"
+                (ngModelChange)="onSearchInput($event)"
                 (keyup.enter)="loadMeetings(0)"
                 placeholder="Search title, description, or location..."
                 class="w-full bg-white border border-slate-200 rounded-xl pl-10 pr-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500" />
@@ -285,8 +335,16 @@ interface CalendarDayCell {
               }
             </select>
 
-            <button (click)="loadMeetings(0)" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-semibold text-slate-700 transition">
-              Apply
+            <select
+              [ngModel]="sortDir()"
+              (ngModelChange)="sortDir.set($event); loadMeetings(0)"
+              class="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-700">
+              <option value="desc">Newest / Latest First</option>
+              <option value="asc">Oldest / Soonest First</option>
+            </select>
+
+            <button (click)="resetListFilters()" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-600 transition">
+              Reset
             </button>
           </div>
 
@@ -314,8 +372,8 @@ interface CalendarDayCell {
                         <div class="font-semibold text-slate-950 text-sm">{{ m.title }}</div>
                         <div class="text-[11px] text-slate-500 mt-1 flex items-center gap-2">
                           <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700 font-semibold">{{ formatLabel(m.meetingType) }}</span>
-                          @if (m.meetingLink) {
-                            <a [href]="m.meetingLink" target="_blank" rel="noopener" class="text-blue-700 hover:underline font-medium">Join Link</a>
+                          @if (safeExternalUrl(m.meetingLink); as joinHref) {
+                            <a [href]="joinHref" target="_blank" rel="noopener" class="text-blue-700 hover:underline font-medium">Join Link</a>
                           } @else if (m.location) {
                             <span>{{ m.location }}</span>
                           }
@@ -323,7 +381,7 @@ interface CalendarDayCell {
                       </td>
 
                       <td class="py-3.5 px-4 text-slate-700 whitespace-nowrap">
-                        <div>{{ m.startTime | date:'MMM d, y, shortTime' }}</div>
+                        <div>{{ m.startTime | date:'MMM d, y, h:mm a' }}</div>
                         <div class="text-slate-500">to {{ m.endTime | date:'shortTime' }}</div>
                       </td>
 
@@ -383,9 +441,18 @@ interface CalendarDayCell {
                           <button (click)="openEditModal(m)" title="Edit Meeting" class="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-600">
                             <span class="material-symbols-outlined text-base">edit</span>
                           </button>
-                          <button (click)="deleteMeeting(m)" title="Delete Meeting" class="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200">
-                            <span class="material-symbols-outlined text-base">delete</span>
-                          </button>
+                          @if (confirmDeleteId() === m.id) {
+                            <button (click)="deleteMeeting(m)" class="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold">
+                              Confirm
+                            </button>
+                            <button (click)="confirmDeleteId.set(null)" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold">
+                              Cancel
+                            </button>
+                          } @else {
+                            <button (click)="confirmDeleteId.set(m.id)" title="Delete Meeting" class="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200">
+                              <span class="material-symbols-outlined text-base">delete</span>
+                            </button>
+                          }
                         </div>
                       </td>
                     </tr>
@@ -525,6 +592,12 @@ interface CalendarDayCell {
                   </div>
 
                   <div class="md:col-span-2">
+                    <label class="block text-slate-700 mb-1 font-medium">Description</label>
+                    <input type="text" [(ngModel)]="form.description" placeholder="Short summary or meeting objective..."
+                           class="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2 text-slate-900 focus:outline-none focus:border-blue-600" />
+                  </div>
+
+                  <div class="md:col-span-2">
                     <label class="block text-slate-700 mb-1 font-medium">Agenda</label>
                     <textarea rows="2" [(ngModel)]="form.agenda" placeholder="Key discussion topics..."
                               class="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2 text-slate-900 focus:outline-none focus:border-blue-600"></textarea>
@@ -558,7 +631,7 @@ interface CalendarDayCell {
                     Add User
                   </button>
                   <div class="flex gap-2">
-                    <input type="email" [(ngModel)]="externalGuestEmail" placeholder="External guest email"
+                    <input type="email" [(ngModel)]="externalGuestEmail" (keyup.enter)="addExternalParticipant()" placeholder="External guest email"
                            class="flex-1 bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900" />
                     <button type="button" (click)="addExternalParticipant()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 font-semibold text-slate-700">
                       Add
@@ -598,7 +671,15 @@ export class MeetingCalendarComponent implements OnInit {
   private readonly meetingService = inject(MeetingService);
   private readonly contactService = inject(ContactService);
   private readonly userService = inject(UserService);
+  private readonly route = inject(ActivatedRoute);
   readonly userContext = inject(UserContextService);
+
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly search$ = new Subject<string>();
+  private readonly conflict$ = new Subject<{ start: string; end: string; organizerId: number | null; excludeId: number | null }>();
+  private calendarSub?: Subscription;
+  private listSub?: Subscription;
+  private conflictSub?: Subscription;
 
   readonly meetingTypes: MeetingType[] = ['VIDEO_CALL', 'IN_PERSON', 'PHONE_CALL', 'DEMO', 'DISCOVERY', 'FOLLOW_UP'];
   readonly meetingStatuses: MeetingStatus[] = ['SCHEDULED', 'RESCHEDULED', 'COMPLETED', 'CANCELLED', 'NO_SHOW'];
@@ -630,12 +711,14 @@ export class MeetingCalendarComponent implements OnInit {
   readonly searchQuery = signal<string>('');
   readonly statusFilter = signal<MeetingStatus | ''>('');
   readonly typeFilter = signal<MeetingType | ''>('');
+  readonly sortDir = signal<'desc' | 'asc'>('desc');
   readonly currentPage = signal<number>(0);
   readonly totalPages = signal<number>(0);
   readonly totalElements = signal<number>(0);
+  readonly confirmDeleteId = signal<number | null>(null);
 
   readonly usersList = signal<User[]>([]);
-  readonly contactsList = signal<ContactResponse[]>([]);
+  readonly contactsList = signal<ContactSummaryResponse[]>([]);
 
   readonly showModal = signal<boolean>(false);
   readonly editingId = signal<number | null>(null);
@@ -666,6 +749,24 @@ export class MeetingCalendarComponent implements OnInit {
     this.currentMonthDate().toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
   );
 
+  readonly selectedDayLabel = computed(() => {
+    const parts = this.selectedDayIso().split('-').map(Number);
+    if (parts.length !== 3 || parts.some(isNaN)) return this.selectedDayIso();
+    const d = new Date(parts[0], parts[1] - 1, parts[2]);
+    return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  });
+
+  private readonly eventsByDate = computed<Map<string, CalendarEventResponse[]>>(() => {
+    const map = new Map<string, CalendarEventResponse[]>();
+    for (const ev of this.calendarEvents()) {
+      const iso = this.toIsoDate(new Date(ev.startTime));
+      const list = map.get(iso);
+      if (list) list.push(ev);
+      else map.set(iso, [ev]);
+    }
+    return map;
+  });
+
   readonly calendarCells = computed<CalendarDayCell[]>(() => {
     const monthStart = this.currentMonthDate();
     const year = monthStart.getFullYear();
@@ -674,13 +775,12 @@ export class MeetingCalendarComponent implements OnInit {
     const firstDayOfWeek = new Date(year, month, 1).getDay();
     const gridStart = new Date(year, month, 1 - firstDayOfWeek);
     const todayIso = this.toIsoDate(new Date());
-    const events = this.calendarEvents();
+    const eventMap = this.eventsByDate();
 
     const cells: CalendarDayCell[] = [];
     for (let i = 0; i < 42; i++) {
       const cellDate = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
       const iso = this.toIsoDate(cellDate);
-      const dayEvents = events.filter(ev => this.toIsoDate(new Date(ev.startTime)) === iso);
 
       cells.push({
         date: cellDate,
@@ -688,21 +788,60 @@ export class MeetingCalendarComponent implements OnInit {
         dayNumber: cellDate.getDate(),
         isCurrentMonth: cellDate.getMonth() === month,
         isToday: iso === todayIso,
-        events: dayEvents
+        events: eventMap.get(iso) ?? []
       });
     }
     return cells;
   });
 
-  readonly selectedDayEvents = computed(() => {
-    const iso = this.selectedDayIso();
-    return this.calendarEvents().filter(ev => this.toIsoDate(new Date(ev.startTime)) === iso);
-  });
+  readonly selectedDayEvents = computed(() =>
+    this.eventsByDate().get(this.selectedDayIso()) ?? []
+  );
 
   ngOnInit(): void {
+    this.search$.pipe(
+      debounceTime(300),
+      distinctUntilChanged(),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(() => this.loadMeetings(0));
+
+    this.conflict$.pipe(
+      debounceTime(250),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(req => {
+      this.conflictSub?.unsubscribe();
+      this.conflictSub = this.meetingService
+        .checkConflicts(req.start, req.end, req.organizerId, req.excludeId)
+        .subscribe({
+          next: res => this.conflicts.set(res.data || []),
+          error: () => this.conflicts.set([])
+        });
+    });
+
     this.loadSummary();
     this.loadCalendar();
     this.loadLookups();
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => {
+      const q = params.get('search');
+      if (q !== null) {
+        this.searchQuery.set(q);
+        this.activeView.set('LIST');
+      }
+      this.loadMeetings(0);
+    });
+  }
+
+  onSearchInput(value: string): void {
+    this.searchQuery.set(value);
+    this.search$.next(value);
+  }
+
+  resetListFilters(): void {
+    this.searchQuery.set('');
+    this.statusFilter.set('');
+    this.typeFilter.set('');
+    this.sortDir.set('desc');
+    this.loadMeetings(0);
   }
 
   formatLabel(raw?: string | null): string {
@@ -732,12 +871,13 @@ export class MeetingCalendarComponent implements OnInit {
   }
 
   loadCalendar(): void {
+    this.calendarSub?.unsubscribe();
     const monthStart = this.currentMonthDate();
-    const gridStart = new Date(monthStart.getFullYear(), monthStart.getMonth(), 1 - monthStart.getDay(), 0, 0, 0);
-    const gridEnd = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + 42, 23, 59, 59);
+    const gridStart = new Date(monthStart.getFullYear(), monthStart.getMonth(), 1 - monthStart.getDay(), 0, 0, 0, 0);
+    const gridEnd = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + 41, 23, 59, 59, 999);
 
     this.loadingCalendar.set(true);
-    this.meetingService
+    this.calendarSub = this.meetingService
       .getCalendarEvents(gridStart.toISOString(), gridEnd.toISOString(), this.includeTasks(), this.includeFollowUps())
       .pipe(finalize(() => this.loadingCalendar.set(false)))
       .subscribe({
@@ -747,14 +887,15 @@ export class MeetingCalendarComponent implements OnInit {
   }
 
   loadMeetings(page: number = 0): void {
+    this.listSub?.unsubscribe();
     this.loadingList.set(true);
-    this.meetingService
-      .getMeetings(page, 20, this.searchQuery(), this.statusFilter(), this.typeFilter())
+    this.listSub = this.meetingService
+      .getMeetings(page, 20, this.searchQuery(), this.statusFilter(), this.typeFilter(), this.sortDir())
       .pipe(finalize(() => this.loadingList.set(false)))
       .subscribe({
         next: res => {
           this.meetings.set(res.data.content || []);
-          this.currentPage.set(res.data.pageNumber);
+          this.currentPage.set(res.data.page ?? res.data.pageNumber ?? 0);
           this.totalPages.set(res.data.totalPages);
           this.totalElements.set(res.data.totalElements);
         },
@@ -763,8 +904,8 @@ export class MeetingCalendarComponent implements OnInit {
   }
 
   loadLookups(): void {
-    this.contactService.getContacts(0, 100).subscribe({
-      next: res => this.contactsList.set(res.data?.content || [])
+    this.contactService.getContactSummaries().subscribe({
+      next: res => this.contactsList.set(res.data || [])
     });
     if (!this.userContext.isEmployee()) {
       this.userService.getUsers(0, 100, undefined, undefined, undefined, true).subscribe({
@@ -885,8 +1026,17 @@ export class MeetingCalendarComponent implements OnInit {
   }
 
   addExternalParticipant(): void {
-    const email = this.externalGuestEmail.trim();
+    this.modalError.set('');
+    const email = this.externalGuestEmail.trim().toLowerCase();
     if (!email) return;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      this.modalError.set('Please enter a valid external guest email address.');
+      return;
+    }
+    if (this.formParticipants.some(p => (p.request.externalEmail || '').toLowerCase() === email)) {
+      this.externalGuestEmail = '';
+      return;
+    }
     this.formParticipants.push({
       request: { externalEmail: email, externalName: email.split('@')[0], isRequired: true },
       label: email
@@ -899,7 +1049,10 @@ export class MeetingCalendarComponent implements OnInit {
   }
 
   runConflictCheck(): void {
-    if (!this.form.startLocal || !this.form.endLocal) return;
+    if (!this.form.startLocal || !this.form.endLocal) {
+      this.conflicts.set([]);
+      return;
+    }
     const start = new Date(this.form.startLocal);
     const end = new Date(this.form.endLocal);
     if (isNaN(start.getTime()) || isNaN(end.getTime()) || end <= start) {
@@ -907,16 +1060,24 @@ export class MeetingCalendarComponent implements OnInit {
       return;
     }
 
-    this.meetingService
-      .checkConflicts(start.toISOString(), end.toISOString(), this.form.organizerId, this.editingId())
-      .subscribe({
-        next: res => this.conflicts.set(res.data || []),
-        error: () => this.conflicts.set([])
-      });
+    this.conflict$.next({
+      start: start.toISOString(),
+      end: end.toISOString(),
+      organizerId: this.form.organizerId,
+      excludeId: this.editingId()
+    });
   }
 
   saveMeeting(): void {
     this.modalError.set('');
+    if (this.selectedUserParticipantId) {
+      this.addUserParticipant();
+    }
+    if (this.externalGuestEmail.trim()) {
+      this.addExternalParticipant();
+      if (this.modalError()) return;
+    }
+
     if (!this.form.title.trim() || !this.form.startLocal || !this.form.endLocal) {
       this.modalError.set('Title, start time, and end time are required.');
       return;
@@ -1003,7 +1164,7 @@ export class MeetingCalendarComponent implements OnInit {
   }
 
   deleteMeeting(m: MeetingResponse): void {
-    if (!confirm(`Delete meeting "${m.title}"?`)) return;
+    this.confirmDeleteId.set(null);
     this.meetingService.deleteMeeting(m.id).subscribe({
       next: () => {
         this.successMessage.set('Meeting deleted.');
@@ -1013,12 +1174,18 @@ export class MeetingCalendarComponent implements OnInit {
     });
   }
 
+  safeExternalUrl(url?: string | null): string | null {
+    const trimmed = (url || '').trim();
+    if (!trimmed) return null;
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    if (trimmed.includes('.')) return `https://${trimmed}`;
+    return null;
+  }
+
   refreshAll(): void {
     this.loadSummary();
     this.loadCalendar();
-    if (this.activeView() === 'LIST') {
-      this.loadMeetings(this.currentPage());
-    }
+    this.loadMeetings(this.currentPage());
   }
 
   getCalendarBadgeClass(type: string): string {

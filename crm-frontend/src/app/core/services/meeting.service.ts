@@ -28,13 +28,14 @@ export class MeetingService {
     size: number = environment.defaultPageSize,
     search?: string,
     status?: MeetingStatus | '',
-    meetingType?: MeetingType | ''
+    meetingType?: MeetingType | '',
+    sortDir: 'asc' | 'desc' = 'desc'
   ): Observable<ApiResponse<PagedResponse<MeetingResponse>>> {
     let params = new HttpParams()
       .set('page', page.toString())
       .set('size', size.toString())
       .set('sortBy', 'startTime')
-      .set('sortDir', 'asc');
+      .set('sortDir', sortDir);
 
     if (search && search.trim()) params = params.set('search', search.trim());
     if (status) params = params.set('status', status);
@@ -44,7 +45,8 @@ export class MeetingService {
   }
 
   getSummary(): Observable<ApiResponse<MeetingSummaryResponse>> {
-    return this.http.get<ApiResponse<MeetingSummaryResponse>>(`${this.meetingsUrl}/summary`);
+    const params = new HttpParams().set('tzOffsetMinutes', String(new Date().getTimezoneOffset()));
+    return this.http.get<ApiResponse<MeetingSummaryResponse>>(`${this.meetingsUrl}/summary`, { params });
   }
 
   getMeetingById(id: number): Observable<ApiResponse<MeetingResponse>> {

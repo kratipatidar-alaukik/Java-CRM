@@ -1,5 +1,6 @@
 package com.crm.backend.modules.module09_activity_management.repository;
 
+import com.crm.backend.modules.module01_auth_user_management.entity.RoleName;
 import com.crm.backend.modules.module09_activity_management.entity.Activity;
 import com.crm.backend.modules.module09_activity_management.entity.ActivityType;
 import org.springframework.data.domain.Page;
@@ -29,10 +30,32 @@ public interface ActivityRepository extends JpaRepository<Activity, Long> {
             """)
     Optional<Activity> findByIdWithDetails(@Param("id") Long id);
 
+    default Page<Activity> searchActivities(
+            String search,
+            ActivityType activityType,
+            Long contactId,
+            Long companyId,
+            Long leadId,
+            Long dealId,
+            Boolean pinnedFilter,
+            Instant fromDate,
+            Instant toDate,
+            Long userScopeId,
+            Long teamLeadScopeId,
+            boolean excludeSuperAdmin,
+            Pageable pageable
+    ) {
+        return searchActivitiesWithExcludedRole(
+                search, activityType, contactId, companyId, leadId, dealId, pinnedFilter, fromDate, toDate,
+                userScopeId, teamLeadScopeId, excludeSuperAdmin ? RoleName.SUPER_ADMIN : null, pageable
+        );
+    }
+
     @Query(
             value = """
                     SELECT a FROM Activity a
                     JOIN FETCH a.performedBy u
+                    JOIN u.role r
                     LEFT JOIN FETCH u.team tm
                     LEFT JOIN FETCH u.manager m
                     LEFT JOIN FETCH a.contact ct
@@ -48,6 +71,7 @@ public interface ActivityRepository extends JpaRepository<Activity, Long> {
                       AND (:toDate IS NULL OR a.occurredAt <= :toDate)
                       AND (:userScopeId IS NULL OR u.id = :userScopeId)
                       AND (:teamLeadScopeId IS NULL OR u.id = :teamLeadScopeId OR m.id = :teamLeadScopeId OR tm.teamLead.id = :teamLeadScopeId)
+                      AND (:excludedRole IS NULL OR r.name <> :excludedRole)
                       AND (:search IS NULL
                            OR LOWER(a.subject) LIKE LOWER(CONCAT('%', :search, '%'))
                            OR LOWER(COALESCE(a.description, '')) LIKE LOWER(CONCAT('%', :search, '%'))
@@ -56,6 +80,7 @@ public interface ActivityRepository extends JpaRepository<Activity, Long> {
             countQuery = """
                     SELECT COUNT(a) FROM Activity a
                     JOIN a.performedBy u
+                    JOIN u.role r
                     LEFT JOIN u.team tm
                     LEFT JOIN u.manager m
                     LEFT JOIN a.contact ct
@@ -69,13 +94,14 @@ public interface ActivityRepository extends JpaRepository<Activity, Long> {
                       AND (:toDate IS NULL OR a.occurredAt <= :toDate)
                       AND (:userScopeId IS NULL OR u.id = :userScopeId)
                       AND (:teamLeadScopeId IS NULL OR u.id = :teamLeadScopeId OR m.id = :teamLeadScopeId OR tm.teamLead.id = :teamLeadScopeId)
+                      AND (:excludedRole IS NULL OR r.name <> :excludedRole)
                       AND (:search IS NULL
                            OR LOWER(a.subject) LIKE LOWER(CONCAT('%', :search, '%'))
                            OR LOWER(COALESCE(a.description, '')) LIKE LOWER(CONCAT('%', :search, '%'))
                            OR LOWER(COALESCE(a.outcome, '')) LIKE LOWER(CONCAT('%', :search, '%')))
                     """
     )
-    Page<Activity> searchActivities(
+    Page<Activity> searchActivitiesWithExcludedRole(
             @Param("search") String search,
             @Param("activityType") ActivityType activityType,
             @Param("contactId") Long contactId,
@@ -87,8 +113,15 @@ public interface ActivityRepository extends JpaRepository<Activity, Long> {
             @Param("toDate") Instant toDate,
             @Param("userScopeId") Long userScopeId,
             @Param("teamLeadScopeId") Long teamLeadScopeId,
+            @Param("excludedRole") RoleName excludedRole,
             Pageable pageable
     );
+
+    default Object[] getSummaryCounts(Long userScopeId, Long teamLeadScopeId, boolean excludeSuperAdmin) {
+        return getSummaryCountsWithExcludedRole(
+                userScopeId, teamLeadScopeId, excludeSuperAdmin ? RoleName.SUPER_ADMIN : null
+        );
+    }
 
     @Query("""
             SELECT
@@ -100,13 +133,16 @@ public interface ActivityRepository extends JpaRepository<Activity, Long> {
                 SUM(CASE WHEN a.isPinned = true THEN 1 ELSE 0 END)
             FROM Activity a
             JOIN a.performedBy u
+            JOIN u.role r
             LEFT JOIN u.team tm
             LEFT JOIN u.manager m
             WHERE (:userScopeId IS NULL OR u.id = :userScopeId)
               AND (:teamLeadScopeId IS NULL OR u.id = :teamLeadScopeId OR m.id = :teamLeadScopeId OR tm.teamLead.id = :teamLeadScopeId)
+              AND (:excludedRole IS NULL OR r.name <> :excludedRole)
             """)
-    Object[] getSummaryCounts(
+    Object[] getSummaryCountsWithExcludedRole(
             @Param("userScopeId") Long userScopeId,
-            @Param("teamLeadScopeId") Long teamLeadScopeId
+            @Param("teamLeadScopeId") Long teamLeadScopeId,
+            @Param("excludedRole") RoleName excludedRole
     );
 }

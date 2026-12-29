@@ -5,6 +5,7 @@ import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../models/api-response.model';
 import { LoginRequest, AuthResponse } from '../models/auth.model';
 import { UserContextService } from './user-context.service';
+import { NotificationService } from './notification.service';
 import { User } from '../models/user.model';
 
 @Injectable({
@@ -13,6 +14,7 @@ import { User } from '../models/user.model';
 export class AuthService {
   private readonly http = inject(HttpClient);
   private readonly userContext = inject(UserContextService);
+  private readonly notificationService = inject(NotificationService);
 
   private readonly API_URL = `${environment.apiBaseUrl}/auth`;
 
@@ -64,6 +66,7 @@ export class AuthService {
       catchError(() => of(null))
     ).subscribe();
 
+    this.notificationService.resetUnreadCount();
     this.userContext.clearUser();
   }
 

@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, catchError, shareReplay, throwError } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ApiResponse, PagedResponse } from '../models/api-response.model';
 import { Lead, LeadAssignmentHistory, LeadConvertRequest, LeadImportResult, LeadRequest, LeadSource, LeadStatus } from '../models/lead.model';
@@ -22,6 +22,7 @@ export interface LeadQuery {
 export class LeadService {
   private readonly http = inject(HttpClient);
   private readonly url = `${environment.apiBaseUrl}/leads`;
+  private sourcesCache$?: Observable<ApiResponse<LeadSource[]>>;
 
   list(query: LeadQuery = {}): Observable<ApiResponse<PagedResponse<Lead>>> {
     let params = new HttpParams();
@@ -32,9 +33,18 @@ export class LeadService {
   }
 
   sources(): Observable<ApiResponse<LeadSource[]>> {
-    return this.http.get<ApiResponse<LeadSource[]>>(`${environment.apiBaseUrl}/lead-sources`, {
-      params: new HttpParams().set('activeOnly', 'true')
-    });
+    if (!this.sourcesCache$) {
+      this.sourcesCache$ = this.http.get<ApiResponse<LeadSource[]>>(`${environment.apiBaseUrl}/lead-sources`, {
+        params: new HttpParams().set('activeOnly', 'true')
+      }).pipe(
+        shareReplay(1),
+        catchError(err => {
+          this.sourcesCache$ = undefined;
+          return throwError(() => err);
+        })
+      );
+    }
+    return this.sourcesCache$;
   }
 
   get(id: number): Observable<ApiResponse<Lead>> {

@@ -127,9 +127,10 @@ public class DealService {
                 ? actor.getId()
                 : assignedToId;
         Boolean effectiveArchived = archived != null ? archived : Boolean.FALSE;
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
 
         Page<DealResponse> page = dealRepository
-                .searchDeals(trimOrNull(search), stage, companyId, effectiveAssignedToId, effectiveArchived, pageable)
+                .searchDeals(trimOrNull(search), stage, companyId, effectiveAssignedToId, effectiveArchived, excludeSuperAdmin, pageable)
                 .map(dealMapper::toResponse);
 
         return PagedResponse.from(page);
@@ -260,10 +261,14 @@ public class DealService {
     ) {
         Deal deal = dealRepository.findByIdWithDetails(id)
                 .orElseThrow(() -> CrmException.notFound("Deal not found with id: " + id));
+        assertCanAccessDeal(actor, deal);
 
         User newAssignee = userRepository.findByIdWithDetails(request.getAssignedToId())
                 .orElseThrow(() -> CrmException.notFound("Assignee user not found with id: " + request.getAssignedToId()));
 
+        if (actor.getRoleName() != RoleName.SUPER_ADMIN && newAssignee.getRoleName() == RoleName.SUPER_ADMIN) {
+            throw CrmException.forbidden("You cannot assign deals to a Super Admin");
+        }
         if (!Boolean.TRUE.equals(newAssignee.getIsActive())) {
             throw CrmException.badRequest("Cannot assign deal to a deactivated user");
         }
@@ -305,6 +310,7 @@ public class DealService {
 
         Deal deal = dealRepository.findByIdWithDetails(id)
                 .orElseThrow(() -> CrmException.notFound("Deal not found with id: " + id));
+        assertCanAccessDeal(actor, deal);
 
         User actorUser = userRepository.findById(actor.getId())
                 .orElseThrow(() -> CrmException.notFound("Authenticated user not found"));
@@ -327,9 +333,10 @@ public class DealService {
     @Transactional(readOnly = true)
     public List<PipelineSummaryResponse> getPipelineSummary(CustomUserDetails actor) {
         Long effectiveAssignedToId = actor.getRoleName() == RoleName.EMPLOYEE ? actor.getId() : null;
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
 
         Map<DealStage, PipelineSummaryResponse> summaryMap = new EnumMap<>(DealStage.class);
-        for (Object[] row : dealRepository.aggregatePipelineByStage(effectiveAssignedToId)) {
+        for (Object[] row : dealRepository.aggregatePipelineByStage(effectiveAssignedToId, excludeSuperAdmin)) {
             DealStage stage = (DealStage) row[0];
             long count = ((Number) row[1]).longValue();
             BigDecimal total = (BigDecimal) row[2];
@@ -353,9 +360,15 @@ public class DealService {
     }
 
     private void assertCanAccessDeal(CustomUserDetails actor, Deal deal) {
-        if (actor.getRoleName() == RoleName.SUPER_ADMIN
-                || actor.getRoleName() == RoleName.ADMIN
-                || actor.getRoleName() == RoleName.TEAM_LEAD) {
+        if (actor.getRoleName() == RoleName.SUPER_ADMIN) {
+            return;
+        }
+        boolean ownedBySuperAdmin = (deal.getAssignedTo() != null && deal.getAssignedTo().getRoleName() == RoleName.SUPER_ADMIN)
+                || (deal.getAssignedTo() == null && deal.getCreatedBy() != null && deal.getCreatedBy().getRoleName() == RoleName.SUPER_ADMIN);
+        if (ownedBySuperAdmin) {
+            throw CrmException.forbidden("Super Admin deals are restricted to Super Admin");
+        }
+        if (actor.getRoleName() == RoleName.ADMIN || actor.getRoleName() == RoleName.TEAM_LEAD) {
             return;
         }
         boolean isAssignee = deal.getAssignedTo() != null && actor.getId().equals(deal.getAssignedTo().getId());
@@ -387,6 +400,9 @@ public class DealService {
         }
         User assignee = userRepository.findByIdWithDetails(assignedToId)
                 .orElseThrow(() -> CrmException.notFound("Assignee user not found with id: " + assignedToId));
+        if (actorUser.getRoleName() != RoleName.SUPER_ADMIN && assignee.getRoleName() == RoleName.SUPER_ADMIN) {
+            throw CrmException.forbidden("You cannot assign deals to a Super Admin");
+        }
         if (!Boolean.TRUE.equals(assignee.getIsActive())) {
             throw CrmException.badRequest("Cannot assign deal to a deactivated user");
         }

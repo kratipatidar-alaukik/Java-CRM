@@ -1,6 +1,9 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, Inject, OnInit, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, Inject, OnInit, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subject, Subscription, debounceTime, distinctUntilChanged } from 'rxjs';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { MatDialog, MatDialogModule, MatDialogRef, MAT_DIALOG_DATA } from '@angular/material/dialog';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
@@ -56,7 +59,7 @@ const STAGES: DealStage[] = ['NEW', 'CONTACTED', 'QUALIFIED', 'PROPOSAL', 'NEGOT
           <label class="relative min-w-56 flex-1">
             <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-lg text-slate-400">search</span>
             <input class="w-full rounded-lg border border-slate-200 py-2 pl-10 pr-3 text-sm outline-none focus:border-blue-500"
-                   placeholder="Search deals..." [value]="search" (input)="search = $any($event.target).value; load()" />
+                   placeholder="Search deals..." [value]="search" (input)="onSearchInput($any($event.target).value)" />
           </label>
           <select class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" [value]="stageFilter" (change)="stageFilter = $any($event.target).value; load()">
             <option value="">All stages</option>
@@ -165,6 +168,7 @@ export class DealsComponent implements OnInit {
   private readonly leadsApi = inject(LeadService);
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
+  private readonly route = inject(ActivatedRoute);
   readonly settingsService = inject(SettingsService);
   readonly userContext = inject(UserContextService);
   readonly stages = STAGES;
@@ -184,7 +188,19 @@ export class DealsComponent implements OnInit {
   contacts: ContactSummaryResponse[] = [];
   leads: Lead[] = [];
 
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly search$ = new Subject<string>();
+  private loadSub?: Subscription;
+
   ngOnInit(): void {
+    this.search$.pipe(
+      debounceTime(300),
+      distinctUntilChanged(),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(() => {
+      this.page = 0;
+      this.load();
+    });
     this.api.pipelineSummary().subscribe({
       next: result => (this.summary = result.data),
       error: () => this.snack.open('Unable to load pipeline summary.', 'Dismiss', { duration: 4000 })
@@ -201,13 +217,26 @@ export class DealsComponent implements OnInit {
       next: result => (this.leads = result.data?.content || []),
       error: () => {}
     });
-    this.load();
+    this.route.queryParamMap.subscribe(params => {
+      const q = params.get('search');
+      if (q !== null) {
+        this.search = q;
+        this.page = 0;
+      }
+      this.load();
+    });
+  }
+
+  onSearchInput(value: string): void {
+    this.search = value;
+    this.search$.next(value);
   }
 
   load(): void {
+    this.loadSub?.unsubscribe();
     this.loading = true;
     const board = this.view === 'board';
-    this.api.list({
+    this.loadSub = this.api.list({
       search: this.search,
       stage: (this.stageFilter as DealStage) || undefined,
       archived: this.archivedFilter === 'true',

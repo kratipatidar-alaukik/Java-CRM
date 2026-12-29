@@ -15,12 +15,15 @@ import com.crm.backend.modules.module01_auth_user_management.repository.Password
 import com.crm.backend.modules.module01_auth_user_management.repository.UserRepository;
 import com.crm.backend.security.jwt.JwtService;
 import com.crm.backend.security.principal.CustomUserDetails;
+import com.crm.backend.security.principal.CustomUserDetailsService;
 import io.jsonwebtoken.JwtException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -104,6 +107,7 @@ public class AuthService {
 
         user.incrementTokenVersion();
         userRepository.save(user);
+        CustomUserDetailsService.invalidate(user.getEmail());
 
         auditLogService.log(user, "USER_LOGOUT", "User", user.getId(), null, ipAddress);
     }
@@ -115,7 +119,7 @@ public class AuthService {
 
         // Return silently if user does not exist or is inactive (prevents email enumeration)
         if (user == null || !Boolean.TRUE.equals(user.getIsActive())) {
-            log.debug("Forgot-password requested for unknown or inactive email: {}", email);
+            log.info("Skipping password reset email: no active user found for email={}", email);
             return;
         }
 
@@ -130,12 +134,24 @@ public class AuthService {
         passwordResetTokenRepository.save(resetToken);
 
         String resetLink = passwordResetProperties.getFrontendResetUrl() + "?token=" + rawToken;
-        passwordResetEmailService.sendPasswordResetEmail(
-                user.getEmail(),
-                user.getFullName(),
-                resetLink,
-                passwordResetProperties.getTokenExpirationMinutes()
-        );
+        String targetEmail = user.getEmail();
+        String targetName = user.getFullName();
+        long expiryMinutes = passwordResetProperties.getTokenExpirationMinutes();
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    passwordResetEmailService.sendPasswordResetEmail(
+                            targetEmail, targetName, resetLink, expiryMinutes
+                    );
+                }
+            });
+        } else {
+            passwordResetEmailService.sendPasswordResetEmail(
+                    targetEmail, targetName, resetLink, expiryMinutes
+            );
+        }
 
         auditLogService.log(user, "PASSWORD_RESET_REQUESTED", "User", user.getId(), null, ipAddress);
     }
@@ -162,6 +178,7 @@ public class AuthService {
         user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
         user.incrementTokenVersion();
         userRepository.save(user);
+        CustomUserDetailsService.invalidate(user.getEmail());
 
         resetToken.markUsed();
         passwordResetTokenRepository.save(resetToken);
@@ -193,10 +210,14 @@ public class AuthService {
                 .build();
     }
 
+    private static final String TOKEN_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+
     private String generateSecureToken() {
-        byte[] bytes = new byte[32];
-        SECURE_RANDOM.nextBytes(bytes);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        StringBuilder sb = new StringBuilder(24);
+        for (int i = 0; i < 24; i++) {
+            sb.append(TOKEN_ALPHABET.charAt(SECURE_RANDOM.nextInt(TOKEN_ALPHABET.length())));
+        }
+        return sb.toString();
     }
 
     private String sha256Hex(String input) {

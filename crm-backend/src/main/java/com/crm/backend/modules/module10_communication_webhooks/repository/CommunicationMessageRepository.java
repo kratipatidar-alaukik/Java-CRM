@@ -1,5 +1,6 @@
 package com.crm.backend.modules.module10_communication_webhooks.repository;
 
+import com.crm.backend.modules.module01_auth_user_management.entity.RoleName;
 import com.crm.backend.modules.module10_communication_webhooks.entity.CommunicationChannel;
 import com.crm.backend.modules.module10_communication_webhooks.entity.CommunicationMessage;
 import com.crm.backend.modules.module10_communication_webhooks.entity.DeliveryStatus;
@@ -33,6 +34,30 @@ public interface CommunicationMessageRepository extends JpaRepository<Communicat
             """)
     Optional<CommunicationMessage> findByIdWithDetails(@Param("id") Long id);
 
+    default Page<CommunicationMessage> searchMessages(
+            String search,
+            CommunicationChannel channel,
+            MessageDirection direction,
+            DeliveryStatus status,
+            Long contactId,
+            Long userScopeId,
+            Long teamLeadScopeId,
+            boolean excludeSuperAdmin,
+            Pageable pageable
+    ) {
+        return searchMessagesWithExcludedRole(
+                search,
+                channel,
+                direction,
+                status,
+                contactId,
+                userScopeId,
+                teamLeadScopeId,
+                excludeSuperAdmin ? RoleName.SUPER_ADMIN : null,
+                pageable
+        );
+    }
+
     @Query(
             value = """
                     SELECT m FROM CommunicationMessage m
@@ -40,9 +65,11 @@ public interface CommunicationMessageRepository extends JpaRepository<Communicat
                     LEFT JOIN FETCH m.lead l
                     LEFT JOIN FETCH m.deal d
                     LEFT JOIN FETCH m.assignedTo a
+                    LEFT JOIN a.role ar
                     LEFT JOIN FETCH a.manager am
                     LEFT JOIN FETCH a.team at
                     LEFT JOIN FETCH m.sentBy s
+                    LEFT JOIN s.role sr
                     LEFT JOIN FETCH s.manager sm
                     WHERE (:channel IS NULL OR m.channel = :channel)
                       AND (:direction IS NULL OR m.direction = :direction)
@@ -55,6 +82,9 @@ public interface CommunicationMessageRepository extends JpaRepository<Communicat
                            OR at.teamLead.id = :teamLeadScopeId
                            OR s.id = :teamLeadScopeId
                            OR sm.id = :teamLeadScopeId)
+                      AND (:excludedRole IS NULL
+                           OR ((a IS NULL OR ar.name <> :excludedRole)
+                               AND (a IS NOT NULL OR s IS NULL OR sr.name <> :excludedRole)))
                       AND (:search IS NULL
                            OR LOWER(m.recipientAddress) LIKE LOWER(CONCAT('%', :search, '%'))
                            OR LOWER(COALESCE(m.senderAddress, '')) LIKE LOWER(CONCAT('%', :search, '%'))
@@ -67,9 +97,11 @@ public interface CommunicationMessageRepository extends JpaRepository<Communicat
                     SELECT COUNT(m) FROM CommunicationMessage m
                     LEFT JOIN m.contact c
                     LEFT JOIN m.assignedTo a
+                    LEFT JOIN a.role ar
                     LEFT JOIN a.manager am
                     LEFT JOIN a.team at
                     LEFT JOIN m.sentBy s
+                    LEFT JOIN s.role sr
                     LEFT JOIN s.manager sm
                     WHERE (:channel IS NULL OR m.channel = :channel)
                       AND (:direction IS NULL OR m.direction = :direction)
@@ -82,6 +114,9 @@ public interface CommunicationMessageRepository extends JpaRepository<Communicat
                            OR at.teamLead.id = :teamLeadScopeId
                            OR s.id = :teamLeadScopeId
                            OR sm.id = :teamLeadScopeId)
+                      AND (:excludedRole IS NULL
+                           OR ((a IS NULL OR ar.name <> :excludedRole)
+                               AND (a IS NOT NULL OR s IS NULL OR sr.name <> :excludedRole)))
                       AND (:search IS NULL
                            OR LOWER(m.recipientAddress) LIKE LOWER(CONCAT('%', :search, '%'))
                            OR LOWER(COALESCE(m.senderAddress, '')) LIKE LOWER(CONCAT('%', :search, '%'))
@@ -91,7 +126,7 @@ public interface CommunicationMessageRepository extends JpaRepository<Communicat
                            OR LOWER(COALESCE(c.lastName, '')) LIKE LOWER(CONCAT('%', :search, '%')))
                     """
     )
-    Page<CommunicationMessage> searchMessages(
+    Page<CommunicationMessage> searchMessagesWithExcludedRole(
             @Param("search") String search,
             @Param("channel") CommunicationChannel channel,
             @Param("direction") MessageDirection direction,
@@ -99,16 +134,27 @@ public interface CommunicationMessageRepository extends JpaRepository<Communicat
             @Param("contactId") Long contactId,
             @Param("userScopeId") Long userScopeId,
             @Param("teamLeadScopeId") Long teamLeadScopeId,
+            @Param("excludedRole") RoleName excludedRole,
             Pageable pageable
     );
+
+    default List<Object[]> summarizeCounts(Long userScopeId, Long teamLeadScopeId, boolean excludeSuperAdmin) {
+        return summarizeCountsWithExcludedRole(
+                userScopeId,
+                teamLeadScopeId,
+                excludeSuperAdmin ? RoleName.SUPER_ADMIN : null
+        );
+    }
 
     @Query("""
             SELECT m.channel, m.direction, m.status, COUNT(m)
             FROM CommunicationMessage m
             LEFT JOIN m.assignedTo a
+            LEFT JOIN a.role ar
             LEFT JOIN a.manager am
             LEFT JOIN a.team at
             LEFT JOIN m.sentBy s
+            LEFT JOIN s.role sr
             LEFT JOIN s.manager sm
             WHERE (:userScopeId IS NULL OR a.id = :userScopeId OR s.id = :userScopeId)
               AND (:teamLeadScopeId IS NULL
@@ -117,10 +163,14 @@ public interface CommunicationMessageRepository extends JpaRepository<Communicat
                    OR at.teamLead.id = :teamLeadScopeId
                    OR s.id = :teamLeadScopeId
                    OR sm.id = :teamLeadScopeId)
+              AND (:excludedRole IS NULL
+                   OR ((a IS NULL OR ar.name <> :excludedRole)
+                       AND (a IS NOT NULL OR s IS NULL OR sr.name <> :excludedRole)))
             GROUP BY m.channel, m.direction, m.status
             """)
-    List<Object[]> summarizeCounts(
+    List<Object[]> summarizeCountsWithExcludedRole(
             @Param("userScopeId") Long userScopeId,
-            @Param("teamLeadScopeId") Long teamLeadScopeId
+            @Param("teamLeadScopeId") Long teamLeadScopeId,
+            @Param("excludedRole") RoleName excludedRole
     );
 }

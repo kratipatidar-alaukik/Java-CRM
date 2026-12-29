@@ -123,6 +123,7 @@ class MeetingServiceTest {
         assertEquals(1, res.getParticipants().size());
         assertEquals("client@acme.com", res.getParticipants().get(0).getExternalEmail());
         verify(auditLogService).log(any(), any(), any(), any(), any(), any());
+        verify(eventPublisher).publishEvent(any(com.crm.backend.integration.email.MeetingInvitationEvent.class));
     }
 
     @Test

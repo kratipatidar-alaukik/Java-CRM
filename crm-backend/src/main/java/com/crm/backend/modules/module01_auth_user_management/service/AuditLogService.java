@@ -35,13 +35,14 @@ public class AuditLogService {
             String entityType,
             Long entityId,
             String action,
+            boolean excludeSuperAdmin,
             Pageable pageable
     ) {
         String normalizedEntityType = (entityType == null || entityType.isBlank()) ? null : entityType.trim();
         String normalizedAction = (action == null || action.isBlank()) ? null : action.trim();
 
         Page<AuditLogResponse> page = auditLogRepository
-                .searchAuditLogs(actorUserId, normalizedEntityType, entityId, normalizedAction, pageable)
+                .searchAuditLogs(actorUserId, normalizedEntityType, entityId, normalizedAction, excludeSuperAdmin, pageable)
                 .map(auditLogMapper::toResponse);
 
         return PagedResponse.from(page);

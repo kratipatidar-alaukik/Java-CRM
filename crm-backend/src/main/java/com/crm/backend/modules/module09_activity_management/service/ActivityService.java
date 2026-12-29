@@ -100,6 +100,7 @@ public class ActivityService {
     ) {
         Long userScopeId = actor.getRoleName() == RoleName.EMPLOYEE ? actor.getId() : null;
         Long teamLeadScopeId = actor.getRoleName() == RoleName.TEAM_LEAD ? actor.getId() : null;
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
 
         Page<ActivityResponse> page = activityRepository.searchActivities(
                 trimOrNull(search),
@@ -113,6 +114,7 @@ public class ActivityService {
                 toDate,
                 userScopeId,
                 teamLeadScopeId,
+                excludeSuperAdmin,
                 pageable
         ).map(activityMapper::toResponse);
 
@@ -239,9 +241,15 @@ public class ActivityService {
         Activity activity = activityRepository.findByIdWithDetails(activityId)
                 .orElseThrow(() -> CrmException.notFound("Activity not found with id: " + activityId));
 
+        assertCanAccess(actor, activity);
         ActivityComment comment = commentRepository.findByIdAndActivityId(commentId, activityId)
                 .orElseThrow(() -> CrmException.notFound("Activity comment not found"));
 
+        if (actor.getRoleName() != RoleName.SUPER_ADMIN
+                && comment.getAuthor() != null
+                && comment.getAuthor().getRoleName() == RoleName.SUPER_ADMIN) {
+            throw CrmException.forbidden("You do not have permission to delete a Super Admin comment");
+        }
         boolean isAdmin = actor.getRoleName() == RoleName.SUPER_ADMIN || actor.getRoleName() == RoleName.ADMIN;
         boolean isAuthor = comment.getAuthor() != null && actor.getId().equals(comment.getAuthor().getId());
         if (!isAdmin && !isAuthor) {
@@ -292,8 +300,9 @@ public class ActivityService {
     public ActivitySummaryResponse getSummary(CustomUserDetails actor) {
         Long userScopeId = actor.getRoleName() == RoleName.EMPLOYEE ? actor.getId() : null;
         Long teamLeadScopeId = actor.getRoleName() == RoleName.TEAM_LEAD ? actor.getId() : null;
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
 
-        Object[] raw = activityRepository.getSummaryCounts(userScopeId, teamLeadScopeId);
+        Object[] raw = activityRepository.getSummaryCounts(userScopeId, teamLeadScopeId, excludeSuperAdmin);
         Object[] counts = (raw != null && raw.length == 1 && raw[0] instanceof Object[])
                 ? (Object[]) raw[0]
                 : raw;
@@ -327,10 +336,16 @@ public class ActivityService {
     }
 
     private void assertCanAccess(CustomUserDetails actor, Activity activity) {
-        if (actor.getRoleName() == RoleName.SUPER_ADMIN || actor.getRoleName() == RoleName.ADMIN) {
+        if (actor.getRoleName() == RoleName.SUPER_ADMIN) {
             return;
         }
         User performer = activity.getPerformedBy();
+        if (performer != null && performer.getRoleName() == RoleName.SUPER_ADMIN) {
+            throw CrmException.forbidden("Super Admin activities are restricted to Super Admin");
+        }
+        if (actor.getRoleName() == RoleName.ADMIN) {
+            return;
+        }
         if (performer != null && actor.getId().equals(performer.getId())) {
             return;
         }

@@ -12,6 +12,7 @@ import com.crm.backend.modules.module01_auth_user_management.repository.Permissi
 import com.crm.backend.modules.module01_auth_user_management.repository.RoleRepository;
 import com.crm.backend.modules.module01_auth_user_management.repository.UserRepository;
 import com.crm.backend.security.principal.CustomUserDetails;
+import com.crm.backend.security.principal.CustomUserDetailsService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,16 +32,21 @@ public class RoleService {
     private final AuditLogService auditLogService;
 
     @Transactional(readOnly = true)
-    public List<RoleResponse> listRoles() {
+    public List<RoleResponse> listRoles(CustomUserDetails actor) {
+        boolean includeSuperAdmin = actor != null && actor.getRoleName() == RoleName.SUPER_ADMIN;
         return roleRepository.findAllWithPermissionsOrderByHierarchyLevelAsc().stream()
+                .filter(role -> includeSuperAdmin || role.getName() != RoleName.SUPER_ADMIN)
                 .map(roleMapper::toRoleResponse)
                 .toList();
     }
 
     @Transactional(readOnly = true)
-    public RoleResponse getRoleById(Long id) {
+    public RoleResponse getRoleById(Long id, CustomUserDetails actor) {
         Role role = roleRepository.findByIdWithPermissions(id)
                 .orElseThrow(() -> CrmException.notFound("Role not found with id: " + id));
+        if (role.getName() == RoleName.SUPER_ADMIN && (actor == null || actor.getRoleName() != RoleName.SUPER_ADMIN)) {
+            throw CrmException.forbidden("You do not have permission to view SUPER_ADMIN role details");
+        }
         return roleMapper.toRoleResponse(role);
     }
 
@@ -70,6 +76,7 @@ public class RoleService {
         role.getPermissions().clear();
         role.getPermissions().addAll(new HashSet<>(permissions));
         Role saved = roleRepository.save(role);
+        CustomUserDetailsService.invalidateAll();
 
         User actorUser = userRepository.findById(actor.getId())
                 .orElseThrow(() -> CrmException.notFound("Authenticated user not found"));

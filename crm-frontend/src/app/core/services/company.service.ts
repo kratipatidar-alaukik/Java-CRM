@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, catchError, shareReplay, tap, throwError } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ApiResponse, PagedResponse } from '../models/api-response.model';
 import { Company, CompanyRequest, CompanySummary, CompanySize } from '../models/company.model';
@@ -21,6 +21,7 @@ export interface CompanyQuery {
 export class CompanyService {
   private readonly http = inject(HttpClient);
   private readonly url = `${environment.apiBaseUrl}/companies`;
+  private dropdownCache$?: Observable<ApiResponse<CompanySummary[]>>;
 
   list(query: CompanyQuery = {}): Observable<ApiResponse<PagedResponse<Company>>> {
     let params = new HttpParams();
@@ -31,7 +32,16 @@ export class CompanyService {
   }
 
   dropdown(): Observable<ApiResponse<CompanySummary[]>> {
-    return this.http.get<ApiResponse<CompanySummary[]>>(`${this.url}/dropdown`);
+    if (!this.dropdownCache$) {
+      this.dropdownCache$ = this.http.get<ApiResponse<CompanySummary[]>>(`${this.url}/dropdown`).pipe(
+        shareReplay(1),
+        catchError(err => {
+          this.dropdownCache$ = undefined;
+          return throwError(() => err);
+        })
+      );
+    }
+    return this.dropdownCache$;
   }
 
   get(id: number): Observable<ApiResponse<Company>> {
@@ -39,16 +49,22 @@ export class CompanyService {
   }
 
   create(request: CompanyRequest): Observable<ApiResponse<Company>> {
-    return this.http.post<ApiResponse<Company>>(this.url, request);
+    return this.http.post<ApiResponse<Company>>(this.url, request).pipe(
+      tap(() => { this.dropdownCache$ = undefined; })
+    );
   }
 
   update(id: number, request: CompanyRequest): Observable<ApiResponse<Company>> {
-    return this.http.put<ApiResponse<Company>>(`${this.url}/${id}`, request);
+    return this.http.put<ApiResponse<Company>>(`${this.url}/${id}`, request).pipe(
+      tap(() => { this.dropdownCache$ = undefined; })
+    );
   }
 
   archive(id: number, archived: boolean): Observable<ApiResponse<void>> {
     return this.http.patch<ApiResponse<void>>(`${this.url}/${id}/archive`, null, {
       params: new HttpParams().set('archive', String(archived))
-    });
+    }).pipe(
+      tap(() => { this.dropdownCache$ = undefined; })
+    );
   }
 }

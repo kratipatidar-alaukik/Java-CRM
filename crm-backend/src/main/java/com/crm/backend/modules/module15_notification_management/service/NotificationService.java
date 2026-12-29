@@ -47,6 +47,26 @@ public class NotificationService {
         notificationRepository.save(notification);
     }
 
+    @Transactional
+    public void createNotificationIfAbsentRecently(
+            Long targetUserId,
+            String title,
+            String message,
+            NotificationType type,
+            String entityType,
+            Long entityId,
+            Instant since
+    ) {
+        if (targetUserId == null || entityType == null || entityId == null || since == null) {
+            return;
+        }
+        if (notificationRepository.existsByUserIdAndTitleAndEntityTypeAndEntityIdAndCreatedAtAfter(
+                targetUserId, title, entityType, entityId, since)) {
+            return;
+        }
+        createNotification(targetUserId, title, message, type, entityType, entityId);
+    }
+
     @Transactional(readOnly = true)
     public PagedResponse<NotificationResponse> getMyNotifications(
             Long userId,

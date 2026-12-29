@@ -18,6 +18,7 @@ public class CommunicationProperties {
     private WhatsAppProperties whatsapp = new WhatsAppProperties();
     private TwilioProperties twilio = new TwilioProperties();
     private CallMeBotProperties callmebot = new CallMeBotProperties();
+    private EmailProperties email = new EmailProperties();
 
     public boolean isLiveMode() {
         return "LIVE".equalsIgnoreCase(mode != null ? mode.trim() : "");
@@ -44,6 +45,41 @@ public class CommunicationProperties {
                 && callmebot != null
                 && callmebot.isEnabled()
                 && isRealValue(callmebot.getApiKey(), "YOUR_CALLMEBOT_");
+    }
+
+    public boolean isEmailLiveReady(String smtpHost, String smtpUsername, String smtpPassword) {
+        return isLiveMode()
+                && email != null
+                && email.isEnabled()
+                && isRealValue(smtpHost, "YOUR_")
+                && isRealValue(smtpUsername, "YOUR_")
+                && isRealValue(smtpPassword, "YOUR_");
+    }
+
+    public String resolveFromEmail(String smtpUsername) {
+        String configured = email != null ? email.getFromAddress() : null;
+        if (configured != null) {
+            String trimmed = configured.trim();
+            if (!trimmed.isEmpty()
+                    && !trimmed.startsWith("YOUR_")
+                    && !"crm@enterprise.local".equalsIgnoreCase(trimmed)) {
+                return trimmed;
+            }
+        }
+        if (smtpUsername != null) {
+            String trimmedUser = smtpUsername.trim();
+            if (trimmedUser.contains("@") && !trimmedUser.startsWith("YOUR_")) {
+                return trimmedUser;
+            }
+        }
+        return defaultSenderEmail != null && !defaultSenderEmail.trim().isEmpty()
+                ? defaultSenderEmail.trim()
+                : "crm@enterprise.local";
+    }
+
+    public String resolveFromName() {
+        String configured = email != null ? email.getFromName() : null;
+        return configured != null && !configured.trim().isEmpty() ? configured.trim() : "Enterprise CRM";
     }
 
     private boolean isRealValue(String value, String placeholderPrefix) {
@@ -85,5 +121,14 @@ public class CommunicationProperties {
         private String baseUrl = "https://api.callmebot.com/whatsapp.php";
         private String apiKey = "";
         private int timeoutSeconds = 15;
+    }
+
+    @Getter
+    @Setter
+    public static class EmailProperties {
+        private boolean enabled = false;
+        private String fromAddress = "crm@enterprise.local";
+        private String fromName = "Enterprise CRM";
+        private String replyTo = "";
     }
 }

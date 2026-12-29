@@ -2,10 +2,13 @@ package com.crm.backend.modules.module14_quotation_invoice.controller;
 
 import com.crm.backend.common.dto.ApiResponse;
 import com.crm.backend.common.dto.PagedResponse;
+import com.crm.backend.modules.module10_communication_webhooks.dto.CommunicationMessageResponse;
+import com.crm.backend.modules.module14_quotation_invoice.dto.SendDocumentEmailRequest;
 import com.crm.backend.modules.module14_quotation_invoice.dto.invoice.InvoiceResponse;
 import com.crm.backend.modules.module14_quotation_invoice.dto.quotation.CreateQuotationRequest;
 import com.crm.backend.modules.module14_quotation_invoice.dto.quotation.QuotationResponse;
 import com.crm.backend.modules.module14_quotation_invoice.entity.QuotationStatus;
+import com.crm.backend.modules.module14_quotation_invoice.service.BillingEmailService;
 import com.crm.backend.modules.module14_quotation_invoice.service.QuotationPdfService;
 import com.crm.backend.modules.module14_quotation_invoice.service.QuotationService;
 import com.crm.backend.security.principal.CustomUserDetails;
@@ -42,6 +45,7 @@ public class QuotationController {
 
     private final QuotationService quotationService;
     private final QuotationPdfService quotationPdfService;
+    private final BillingEmailService billingEmailService;
 
     @PostMapping
     @Operation(summary = "Create a new quotation")
@@ -140,6 +144,20 @@ public class QuotationController {
         );
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.ok("Quotation converted to invoice", invoice));
+    }
+
+    @PostMapping("/{id}/send-email")
+    @Operation(summary = "Email quotation with PDF attachment via SMTP")
+    public ResponseEntity<ApiResponse<CommunicationMessageResponse>> sendQuotationEmail(
+            @PathVariable Long id,
+            @Valid @RequestBody SendDocumentEmailRequest request,
+            @AuthenticationPrincipal CustomUserDetails currentUser,
+            HttpServletRequest httpRequest
+    ) {
+        CommunicationMessageResponse sent = billingEmailService.emailQuotation(
+                id, request, currentUser, extractClientIp(httpRequest)
+        );
+        return ResponseEntity.ok(ApiResponse.ok("Quotation email dispatched", sent));
     }
 
     private String extractClientIp(HttpServletRequest request) {

@@ -16,6 +16,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Dispatches outbound WhatsApp messages via Meta WhatsApp Business Cloud API (Graph API),
@@ -28,6 +29,13 @@ public class WhatsAppCloudGateway implements CommunicationGateway {
 
     private final CommunicationProperties properties;
     private final ObjectMapper objectMapper;
+    private final Map<Long, HttpClient> httpClientCache = new ConcurrentHashMap<>();
+
+    private HttpClient clientForTimeout(Duration timeout) {
+        return httpClientCache.computeIfAbsent(timeout.toMillis(), ms ->
+                HttpClient.newBuilder().connectTimeout(Duration.ofMillis(ms)).build()
+        );
+    }
 
     @Override
     public String modeName() {
@@ -92,7 +100,7 @@ public class WhatsAppCloudGateway implements CommunicationGateway {
         try {
             String requestBody = objectMapper.writeValueAsString(payload);
             Duration timeout = Duration.ofSeconds(Math.max(3, wa.getTimeoutSeconds()));
-            HttpClient client = HttpClient.newBuilder().connectTimeout(timeout).build();
+            HttpClient client = clientForTimeout(timeout);
 
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(endpoint))

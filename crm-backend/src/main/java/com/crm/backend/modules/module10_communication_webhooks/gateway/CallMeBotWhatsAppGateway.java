@@ -16,7 +16,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Dispatches outbound WhatsApp notifications via the free CallMeBot WhatsApp API
@@ -28,6 +30,13 @@ import java.util.UUID;
 public class CallMeBotWhatsAppGateway implements CommunicationGateway {
 
     private final CommunicationProperties properties;
+    private final Map<Long, HttpClient> httpClientCache = new ConcurrentHashMap<>();
+
+    private HttpClient clientForTimeout(Duration timeout) {
+        return httpClientCache.computeIfAbsent(timeout.toMillis(), ms ->
+                HttpClient.newBuilder().connectTimeout(Duration.ofMillis(ms)).build()
+        );
+    }
 
     @Override
     public String modeName() {
@@ -59,7 +68,7 @@ public class CallMeBotWhatsAppGateway implements CommunicationGateway {
 
         try {
             Duration timeout = Duration.ofSeconds(Math.max(5, cmb.getTimeoutSeconds()));
-            HttpClient client = HttpClient.newBuilder().connectTimeout(timeout).build();
+            HttpClient client = clientForTimeout(timeout);
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(requestUrl))
                     .timeout(timeout)

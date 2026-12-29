@@ -160,8 +160,9 @@ public class LeadImportExportService {
     public byte[] exportCsv(LeadStatus status, Long assignedToId, Boolean archived, CustomUserDetails actor) {
         Long effectiveAssignedToId = actor.getRoleName() == RoleName.EMPLOYEE ? actor.getId() : assignedToId;
         Boolean effectiveArchived = archived != null ? archived : Boolean.FALSE;
+        boolean excludeSuperAdmin = actor.getRoleName() != RoleName.SUPER_ADMIN;
 
-        List<Lead> leads = leadRepository.findAllForExport(status, effectiveAssignedToId, effectiveArchived);
+        List<Lead> leads = leadRepository.findAllForExport(status, effectiveAssignedToId, effectiveArchived, excludeSuperAdmin);
 
         StringBuilder sb = new StringBuilder();
         sb.append("ID,FirstName,LastName,Email,Phone,CompanyName,JobTitle,Source,Status,Priority,AssignedTo,CreatedAt\n");

@@ -39,7 +39,14 @@ import { AuthService } from '../../../core/services/auth.service';
           </div>
 
           <div *ngIf="errorMessage" role="alert" class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{{ errorMessage }}</div>
-          <div *ngIf="noticeMessage" role="status" class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-800">{{ noticeMessage }}</div>
+          <div *ngIf="noticeMessage" role="status" class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-800">
+            <p class="font-medium">{{ noticeMessage }}</p>
+            <p class="mt-1 text-xs text-emerald-700">Check your Inbox (and Spam/Junk) for your reset verification code, then enter it on the reset page.</p>
+            <a routerLink="/reset-password" class="mt-2.5 inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-800">
+              Enter Reset Code
+              <span class="material-symbols-outlined text-sm">arrow_forward</span>
+            </a>
+          </div>
 
           <button type="submit" [disabled]="resetForm.invalid || isLoading"
             class="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3.5 font-semibold text-white shadow-lg shadow-blue-600/15 transition hover:bg-blue-700 focus:outline-none focus:ring-4 focus:ring-blue-200 disabled:cursor-not-allowed disabled:opacity-60">

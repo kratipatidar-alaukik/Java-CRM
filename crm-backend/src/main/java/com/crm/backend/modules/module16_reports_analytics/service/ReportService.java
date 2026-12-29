@@ -124,26 +124,32 @@ public class ReportService {
         Instant start = toStartInstant(startDate);
         Instant end = toEndInstant(endDate);
 
-        long totalQuotations = reportQueryService.countQuotations(start, end, null);
-        long acceptedQuotations = reportQueryService.countQuotations(start, end, QuotationStatus.ACCEPTED);
-        long totalInvoices = reportQueryService.countInvoices(start, end, null);
-        long paidInvoices = reportQueryService.countInvoices(start, end, InvoiceStatus.PAID);
-        long overdueInvoices = reportQueryService.countInvoices(start, end, InvoiceStatus.OVERDUE);
-
-        Object[] sums = reportQueryService.sumInvoiceFinancials(start, end);
+        Object[] quotationSummary = reportQueryService.getBillingQuotationCounts(start, end);
+        Object[] invoiceSummary = reportQueryService.getBillingInvoiceSummary(start, end);
 
         return BillingReportResponse.builder()
                 .startDate(startDate)
                 .endDate(endDate)
-                .totalQuotations(totalQuotations)
-                .acceptedQuotations(acceptedQuotations)
-                .totalInvoices(totalInvoices)
-                .paidInvoices(paidInvoices)
-                .overdueInvoices(overdueInvoices)
-                .totalInvoicedAmount((BigDecimal) sums[0])
-                .totalCollectedAmount((BigDecimal) sums[1])
-                .totalOutstandingAmount((BigDecimal) sums[2])
+                .totalQuotations(toLong(quotationSummary, 0))
+                .acceptedQuotations(toLong(quotationSummary, 1))
+                .totalInvoices(toLong(invoiceSummary, 0))
+                .paidInvoices(toLong(invoiceSummary, 1))
+                .overdueInvoices(toLong(invoiceSummary, 2))
+                .totalInvoicedAmount(toBigDecimal(invoiceSummary, 3))
+                .totalCollectedAmount(toBigDecimal(invoiceSummary, 4))
+                .totalOutstandingAmount(toBigDecimal(invoiceSummary, 5))
                 .build();
+    }
+
+    private long toLong(Object[] row, int idx) {
+        return row != null && row.length > idx && row[idx] instanceof Number num ? num.longValue() : 0L;
+    }
+
+    private BigDecimal toBigDecimal(Object[] row, int idx) {
+        if (row == null || row.length <= idx || row[idx] == null) {
+            return BigDecimal.ZERO;
+        }
+        return row[idx] instanceof BigDecimal bd ? bd : new BigDecimal(row[idx].toString());
     }
 
     private long countForLabel(List<ReportBreakdownItem> items, String label) {

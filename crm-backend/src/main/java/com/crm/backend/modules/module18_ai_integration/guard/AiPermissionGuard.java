@@ -37,12 +37,18 @@ public class AiPermissionGuard {
     }
 
     public void assertCanAccessMeeting(CustomUserDetails actor, Meeting meeting) {
-        if (actor.getRoleName() == RoleName.SUPER_ADMIN || actor.getRoleName() == RoleName.ADMIN) {
+        if (actor.getRoleName() == RoleName.SUPER_ADMIN) {
             return;
         }
         boolean participant = meeting.getParticipants() != null && meeting.getParticipants().stream()
                 .anyMatch(p -> p.getUser() != null && actor.getId().equals(p.getUser().getId()));
-        if (participant || canAccessOwnedRecord(actor, meeting.getOrganizer(), meeting.getOrganizer())) {
+        if (participant) {
+            return;
+        }
+        if (meeting.getOrganizer() != null && meeting.getOrganizer().getRoleName() == RoleName.SUPER_ADMIN) {
+            throw CrmException.forbidden("You do not have permission to summarize this meeting");
+        }
+        if (actor.getRoleName() == RoleName.ADMIN || canAccessOwnedRecord(actor, meeting.getOrganizer(), meeting.getOrganizer())) {
             return;
         }
         throw CrmException.forbidden("You do not have permission to summarize this meeting");
@@ -68,7 +74,15 @@ public class AiPermissionGuard {
     }
 
     private boolean canAccessOwnedRecord(CustomUserDetails actor, User primaryOwner, User creator) {
-        if (actor.getRoleName() == RoleName.SUPER_ADMIN || actor.getRoleName() == RoleName.ADMIN) {
+        if (actor.getRoleName() == RoleName.SUPER_ADMIN) {
+            return true;
+        }
+        boolean ownedBySuperAdmin = (primaryOwner != null && primaryOwner.getRoleName() == RoleName.SUPER_ADMIN)
+                || (primaryOwner == null && creator != null && creator.getRoleName() == RoleName.SUPER_ADMIN);
+        if (ownedBySuperAdmin) {
+            return false;
+        }
+        if (actor.getRoleName() == RoleName.ADMIN) {
             return true;
         }
         if (actor.getRoleName() == RoleName.EMPLOYEE) {
